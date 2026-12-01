@@ -205,7 +205,7 @@ dependencies {
     implementation("com.github.bumptech.glide:compose:1.0.0-beta10")
     // Used directly (Glide, GlideUrl, the disk cache...): beta10 only brings it at runtime.
     implementation("com.github.bumptech.glide:glide:5.0.9")
-    implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("androidx.palette:palette-ktx:1.1.0")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // Awaiting the watch link's tasks (Data Layer channels).
