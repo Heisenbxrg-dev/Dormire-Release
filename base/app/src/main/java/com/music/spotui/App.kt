@@ -78,17 +78,6 @@ fun App() {
     // Genius's explanations of the song playing, read while it starts: ready when the lyrics open.
     val geniusLang = com.music.spotui.ui.components.readerLanguage()
     val playingUri = com.music.spotui.di.SongPlayer.nowPlaying.value.uri
-    val playingCover = com.music.spotui.di.Graph.currentSongState.coverUri.value
-    val liveCoverPalette = com.music.spotui.ui.look.rememberArtworkColors(playingCover.takeIf { it.isNotBlank() })
-    val targetTrackAccent = remember(liveCoverPalette, playingCover) {
-        if (playingCover.isBlank()) null else com.music.spotui.ui.immersive.Immersive.accentFromPalette(liveCoverPalette.colors)
-    }
-    val animatedTrackAccent by androidx.compose.animation.animateColorAsState(
-        targetValue = targetTrackAccent ?: androidx.compose.ui.graphics.Color(0xFFFF4F7B),
-        animationSpec = androidx.compose.animation.core.tween(750),
-        label = "appTrackAccent",
-    )
-    com.music.spotui.ui.immersive.Immersive.trackAccent = if (targetTrackAccent != null) animatedTrackAccent else null
     LaunchedEffect(playingUri) {
         if (!playingUri.startsWith("spotify:track:")) return@LaunchedEffect
         kotlinx.coroutines.delay(2_000) // the song's own loads first
@@ -114,54 +103,32 @@ fun App() {
     val shareTarget by com.music.spotui.ui.components.SpotifyCode.request.collectAsState()
     shareTarget?.let { t -> com.music.spotui.ui.components.SpotifyCodeSheet(t) { com.music.spotui.ui.components.SpotifyCode.request.value = null } }
 
-    // The look (Settings > Display) switches the shell live. The nav host keeps one place in the
-    // tree in both looks, so a switch keeps the back stack, the pages' state and the playback.
-    val immersive = com.music.spotui.ui.navigation.isImmersive()
-    val haze = com.music.spotui.ui.immersive.shell.rememberImmersiveHazeState()
-    // Liquid Glass (Settings > Display): the pages record themselves for the glass to refract.
-    // Not provided while it is off or unsupported, so nothing is recorded for no reader.
-    val glassPage = com.music.spotui.ui.immersive.shell.rememberImmersiveBackdrop()
-    val liquidGlass = immersive && com.music.spotui.ui.immersive.shell.rememberLiquidGlassActive()
-    // Without it (Android 12+), the frost blurs the same recording, which follows page and tab
-    // transitions frame by frame where Haze lagged behind.
-    val frostPage = immersive && !liquidGlass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-    // The floating chrome's fold (iOS 26): pages scroll it through immersiveChromeScroll().
-    val chrome = com.music.spotui.ui.immersive.shell.rememberImmersiveChromeState()
     androidx.compose.runtime.CompositionLocalProvider(
         com.music.spotui.ui.look.LocalReduceMotion provides com.music.spotui.ui.look.rememberReduceMotion(),
-        com.music.spotui.ui.immersive.shell.LocalImmersiveHaze provides if (immersive) haze else null,
-        com.music.spotui.ui.immersive.shell.LocalImmersiveBackdrop provides if (liquidGlass) glassPage else null,
-        com.music.spotui.ui.immersive.shell.LocalImmersiveFrostPage provides if (frostPage) glassPage else null,
-        com.music.spotui.ui.immersive.shell.LocalImmersiveChrome provides if (immersive) chrome else null,
     ) {
     // Large windows (tablets, foldables, DeX) and a phone on its side: Classic's tabs in a rail at
-    // the side (at the bottom they took a third of a landscape phone's height); Immersive lays out
-    // its own bar (ImmersiveBottomChrome). Portrait phones keep the bottom bars.
+    // the side (at the bottom they took a third of a landscape phone's height). Portrait phones keep the bottom bars.
     val rail = com.music.spotui.ui.components.windowSize().navigationRail
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
       androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
         // Before the Scaffold, in a group of its own: the nav host keeps its place when the
         // window grows or shrinks past the threshold (back stack and pages kept).
-        if (rail && !immersive) com.music.spotui.ui.navigation.MainNavigationRail(navController)
+        if (rail) com.music.spotui.ui.navigation.MainNavigationRail(navController)
         Scaffold(
             modifier = Modifier.weight(1f),
             // Transparent: Dormire's backdrop (wavy black or the user's image) shows under the pages.
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             bottomBar = {
-                if (!immersive) MainBottomNavigation(navController)
+                MainBottomNavigation(navController)
             }
         ) {
             MyNavHost(
                 navHostController = navController,
-                // Immersive: each page marks its own list as what the glass bars blur (a source on
-                // the whole host would hold the pages' own top bars too).
-                modifier = if (immersive) Modifier.background(com.music.spotui.ui.theme.AppPage) else Modifier,
+                modifier = Modifier,
             )
         }
       }
-        if (immersive) ImmersiveShell(navController)
-        // Over the pages and the bottom bar: pulling it down shows them, already in place.
-        else com.music.spotui.ui.navigation.PlayerOverlay(navController)
+        com.music.spotui.ui.navigation.PlayerOverlay(navController)
         // "Not interested" and its Undo, over the pages and the players.
         com.music.spotui.ui.components.HiddenSongUndo()
         // A sponsor read skipped in a podcast (SponsorBlock), and its Undo.
@@ -171,23 +138,6 @@ fun App() {
 }
 
 
-
-/**
- * The Immersive look's floating chrome: the mini player capsule over the tab bar (both hidden
- * on the full-screen routes; folded into one row while a page scrolls down), and its player over
- * everything.
- */
-@Composable
-private fun ImmersiveShell(navController: androidx.navigation.NavHostController) {
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-        com.music.spotui.ui.immersive.shell.ImmersiveBottomChrome(
-            navController,
-            miniPlayer = { m -> com.music.spotui.ui.immersive.player.ImmersiveMiniPlayer(m) },
-            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
-        )
-        com.music.spotui.ui.immersive.player.ImmersivePlayerOverlay(navController)
-    }
-}
 
 /**
  * The release the update card shows. The launch check fills it; so does the manual check in

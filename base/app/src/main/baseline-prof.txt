@@ -1,0 +1,8 @@
+# Baseline profile (hand-written, wildcards): the app's own code and Compose are compiled ahead of time at
+# install, so the first scrolls, the page transitions and the player open without the usual jank.
+HSPLcom/music/spotui/**;->**(**)**
+Lcom/music/spotui/**;
+HSPLapp/myspoti/**;->**(**)**
+Lapp/myspoti/**;
+HSPLandroidx/compose/**;->**(**)**
+Landroidx/compose/**;

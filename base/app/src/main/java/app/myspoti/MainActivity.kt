@@ -102,8 +102,6 @@ class MainActivity : AppCompatActivity() {
     private var pipSong by mutableStateOf(false)
     private var pipReceiver: android.content.BroadcastReceiver? = null
     private var pipWatch: kotlinx.coroutines.Job? = null
-    /** Debug builds: `am start ... --ez showLook true` opens the look step alone, signed in or not. */
-    private var showLook by mutableStateOf(false)
 
     private val prefs get() = getSharedPreferences("myspoti_prefs", Context.MODE_PRIVATE)
     /** Android TV: the short TV version of the app (see [com.music.spotui.ui.tv.TvApp]). */
@@ -139,7 +137,6 @@ class MainActivity : AppCompatActivity() {
                     androidx.compose.runtime.LaunchedEffect(orientation, config.smallestScreenWidthDp, config.screenLayout) {
                         requestedOrientation = orientationFor(config)
                     }
-                    var dormireSplash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()
                         // Every touch lights the backdrop softly where the finger lands (observed, never consumed).
                         .pointerInput(Unit) {
@@ -159,10 +156,6 @@ class MainActivity : AppCompatActivity() {
                             setupNeeded, connecting, choosingAccount, tv,
                         )
                         when {
-                            showLook -> com.music.spotui.ui.look.LookStep(onNext = {
-                                com.music.spotui.data.preferences.LookPref.setChosen(this@MainActivity); showLook = false
-                                setupNeeded = com.music.spotui.ui.screens.Setup.needed(this@MainActivity)
-                            })
                             entry == com.music.spotui.ui.screens.Entry.SETUP -> com.music.spotui.ui.screens.SetupScreen(
                                 onDone = { setupNeeded = false },
                             )
@@ -190,31 +183,6 @@ class MainActivity : AppCompatActivity() {
                                 else -> com.music.spotui.ui.components.LoginHelpButton()
                             }
                         }
-                        // Existing users, once, right after the update: the new look, live. Never after the
-                        // onboarding, whose look step asked it already (LookPref.offered, read live).
-                        if (com.music.spotui.ui.screens.Onboarding.lookOfferShown(
-                                entry, showLook, showingLogin, inPip, com.music.spotui.data.preferences.LookPref.offered, tv)) {
-                            if (com.music.spotui.data.preferences.LookPref.look == com.music.spotui.data.preferences.Look.IMMERSIVE) {
-                                androidx.compose.runtime.LaunchedEffect(Unit) {
-                                    com.music.spotui.data.preferences.LookPref.setOffered(this@MainActivity)
-                                }
-                            } else {
-                                val close = { look: com.music.spotui.data.preferences.Look ->
-                                    com.music.spotui.data.preferences.LookPref.set(this@MainActivity, look)
-                                    com.music.spotui.data.preferences.LookPref.setOffered(this@MainActivity)
-                                }
-                                val keep = { close(com.music.spotui.data.preferences.Look.CLASSIC) }
-                                androidx.compose.ui.window.Dialog(
-                                    onDismissRequest = keep,
-                                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-                                ) {
-                                    com.music.spotui.ui.look.LookStep(
-                                        onNext = { close(com.music.spotui.data.preferences.Look.IMMERSIVE) },
-                                        offer = com.music.spotui.ui.look.LookOffer(onKeep = keep),
-                                    )
-                                }
-                            }
-                        }
                         // A pass QR code scanned with the camera: the yes before sending this phone's setup.
                         if (signedIn) com.music.spotui.pass.PassLinkHost()
                         // "Ask each time": the download quality question, above every screen.
@@ -232,8 +200,6 @@ class MainActivity : AppCompatActivity() {
                         if (inPip) {
                             if (pipSong) com.music.spotui.ui.components.PipSong() else com.music.spotui.ui.components.PipVideo()
                         }
-                        // Dormire launch screen: 4 s of "DORMIRE" on fire over the wavy black, once per launch.
-                        if (dormireSplash && !inPip && !tv) com.music.spotui.ui.components.DormireSplash(onFinished = { dormireSplash = false })
                     }
                 } } }
             }
@@ -253,11 +219,6 @@ class MainActivity : AppCompatActivity() {
         if (!signedIn && MyspotiRuntime.loginRequired.value && !withoutSpotify()) {
             showingLogin = true
             MyspotiRuntime.host.attach(root, visible = true)
-        }
-        showLook = debuggable && intent.getBooleanExtra("showLook", false)
-        // Debug builds: `am start ... --ez resetLookOffer true` shows the new-look popup again.
-        if (debuggable && intent.getBooleanExtra("resetLookOffer", false)) {
-            com.music.spotui.data.preferences.LookPref.clearOffered(this)
         }
         watchSession()
         watchLoginReturn()

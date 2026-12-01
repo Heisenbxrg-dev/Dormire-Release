@@ -83,8 +83,6 @@ import app.myspoti.engine.R
 import app.myspoti.power.BatteryExemption
 import com.music.spotui.data.local.LocalMusic
 import com.music.spotui.ui.theme.AppBackground
-import com.music.spotui.ui.immersive.Immersive
-import com.music.spotui.ui.navigation.isImmersive
 
 /**
  * Shown once the music account is in place (signed in to Spotify, or another account chosen): what
@@ -95,16 +93,16 @@ object Setup {
     private const val KEY = "SetupDone"
     private const val EXTENSIONS_KEY = "SetupExtensionsSeen"
     private const val ACCOUNT_KEY = "SetupAccountSeen"
-    /** The permissions step, the sound quality one, the look one, the music account one or the extensions one (each new step is shown once after the update too). */
+    /** The permissions step, the sound quality one, the music account one or the extensions one (each new step is shown once after the update too). */
     fun needed(context: Context) = !permissionsDone(context) || !com.music.spotui.data.preferences.isQualityChosen(context) ||
-        !com.music.spotui.data.preferences.LookPref.isChosen(context) || !extensionsSeen(context) || !accountSeen(context)
+        !extensionsSeen(context) || !accountSeen(context)
     fun accountSeen(context: Context) = prefs(context).getBoolean(ACCOUNT_KEY, false)
     fun setAccountSeen(context: Context) = prefs(context).edit().putBoolean(ACCOUNT_KEY, true).apply()
     fun permissionsDone(context: Context) = prefs(context).getBoolean(KEY, false)
     fun done(context: Context) = prefs(context).edit().putBoolean(KEY, true).apply()
     fun extensionsSeen(context: Context) = prefs(context).getBoolean(EXTENSIONS_KEY, false)
     /**
-     * The steps still to show, in order: how Myspoti works (first setup only), the look, the music
+     * The steps still to show, in order: how Myspoti works (first setup only), the music
      * account (only for someone who has not chosen it: a new install chooses it before signing in,
      * see [Onboarding]), the sound quality, the permissions, then the extensions (last, so the end of
      * the setup leads straight to their page); each skipped when done before an update.
@@ -113,7 +111,6 @@ object Setup {
         val needPerms = !permissionsDone(context)
         return listOfNotNull(
             STEP_INTRO.takeIf { needPerms },
-            STEP_LOOK.takeIf { !com.music.spotui.data.preferences.LookPref.isChosen(context) },
             STEP_ACCOUNT.takeIf { !accountSeen(context) },
             STEP_QUALITY.takeIf { !com.music.spotui.data.preferences.isQualityChosen(context) },
             STEP_PERMISSIONS.takeIf { needPerms },
@@ -139,17 +136,10 @@ fun SetupScreen(onDone: () -> Unit) {
     val steps = order.size
     fun next() { if (index + 1 < order.size) index++ else onDone() }
     val reduce = com.music.spotui.ui.look.rememberReduceMotion()
-    // Back goes to the previous step (the look can be changed again from there).
+    // Back goes to the previous step.
     androidx.activity.compose.BackHandler(enabled = index > 0) { index-- }
-    val immersive = isImmersive()
     Box(Modifier.fillMaxSize().background(com.music.spotui.ui.theme.AppPage)) {
-        // The page takes the look picked in the look step, live.
-        androidx.compose.animation.Crossfade(immersive, animationSpec = tween(350), label = "setupBackdrop") { imm ->
-            if (imm) Box(Modifier.fillMaxSize()) {
-                com.music.spotui.ui.look.MeshGradientBackground(com.music.spotui.ui.look.LookMeshPalettes.first(), animated = false)
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
-            } else Glow(Modifier.fillMaxSize(), alpha = 0.16f)
-        }
+        Glow(Modifier.fillMaxSize(), alpha = 0.16f)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             // Several steps to go through: dots say where the user is.
             if (steps > 1) StepDots(count = steps, current = index, Modifier.padding(start = 20.dp, top = 16.dp))
@@ -170,10 +160,6 @@ fun SetupScreen(onDone: () -> Unit) {
                         com.music.spotui.data.preferences.setQualityChosen(context)
                         next()
                     })
-                    STEP_LOOK -> com.music.spotui.ui.look.LookStep(onNext = {
-                        com.music.spotui.data.preferences.LookPref.setChosen(context)
-                        next()
-                    })
                     STEP_ACCOUNT -> AccountStep(onNext = { Setup.setAccountSeen(context); next() })
                     STEP_EXTENSIONS -> ExtensionsStep(
                         onBrowse = {
@@ -191,7 +177,6 @@ fun SetupScreen(onDone: () -> Unit) {
 }
 
 internal const val STEP_INTRO = 0
-internal const val STEP_LOOK = 1
 internal const val STEP_QUALITY = 2
 internal const val STEP_EXTENSIONS = 3
 internal const val STEP_PERMISSIONS = 4
@@ -204,12 +189,8 @@ internal const val STEP_ACCOUNT = 5
 @Composable
 fun AccountChoiceScreen(onBack: () -> Unit, onDone: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onBack)
-    val immersive = isImmersive()
     Box(Modifier.fillMaxSize().background(com.music.spotui.ui.theme.AppPage)) {
-        if (immersive) Box(Modifier.fillMaxSize()) {
-            com.music.spotui.ui.look.MeshGradientBackground(com.music.spotui.ui.look.LookMeshPalettes.first(), animated = false)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
-        } else Glow(Modifier.fillMaxSize(), alpha = 0.16f)
+        Glow(Modifier.fillMaxSize(), alpha = 0.16f)
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AccountStep(onNext = onDone, beforeSignIn = true)
         }
@@ -240,7 +221,7 @@ private fun AccountStep(onNext: () -> Unit, beforeSignIn: Boolean = false) {
             signingIn = true
         } else onNext()
     }
-    val accent = if (isImmersive()) Immersive.Accent else AppAccent
+    val accent = AppAccent
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -260,7 +241,7 @@ private fun AccountStep(onNext: () -> Unit, beforeSignIn: Boolean = false) {
             }
             Column(
                 Modifier.riseIn(row++).setupCard()
-                    .then(if (selected) Modifier.border(2.dp, accent, if (isImmersive()) Immersive.Card else RoundedCornerShape(12.dp)) else Modifier)
+                    .then(if (selected) Modifier.border(2.dp, accent, RoundedCornerShape(12.dp)) else Modifier)
                     .clickable { pref.set(context, id) }
                     .padding(16.dp),
             ) {
@@ -309,7 +290,7 @@ private fun StepDots(count: Int, current: Int, modifier: Modifier = Modifier) {
         for (i in 0 until count) {
             val reduce = com.music.spotui.ui.look.rememberReduceMotion()
             val w by animateDpAsState(if (i == current) 22.dp else 8.dp, if (reduce) snap() else tween(350), label = "dot")
-            val on = if (isImmersive()) Color.White else AppAccent
+            val on = AppAccent
             val c by animateColorAsState(if (i == current) on else AppText.copy(alpha = 0.25f), if (reduce) snap() else tween(350), label = "dotColor")
             Box(Modifier.height(6.dp).width(w).clip(RoundedCornerShape(50)).background(c))
         }
@@ -437,50 +418,45 @@ private fun ExtensionsStep(onBrowse: () -> Unit, onLater: () -> Unit) {
 /** The setup's title, drawn in the chosen look. */
 @Composable
 private fun SetupTitle(text: String, modifier: Modifier = Modifier) {
-    if (isImmersive()) Text(text, style = Immersive.Title.copy(fontSize = 26.sp, fontWeight = FontWeight.SemiBold), modifier = modifier)
-    else Text(text, color = AppText, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = modifier)
+    Text(text, color = AppText, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = modifier)
 }
 
 @Composable
 private fun SetupSubtitle(text: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.TextUnit = 14.sp) {
-    if (isImmersive()) Text(text, style = Immersive.Subhead.copy(fontSize = size, color = Color.White.copy(alpha = 0.72f)), modifier = modifier)
-    else Text(text, color = AppMuted, fontSize = size, modifier = modifier)
+    Text(text, color = AppMuted, fontSize = size, modifier = modifier)
 }
 
 /** The step's main button: green and square-ish in Classic, white and rounded in Immersive (as the look step's). */
 @Composable
 private fun SetupButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier.fillMaxWidth().height(50.dp)) {
-    val immersive = isImmersive()
     Button(
         onClick = onClick,
-        shape = if (immersive) Immersive.Button else ButtonDefaults.shape,
-        colors = ButtonDefaults.buttonColors(containerColor = if (immersive) Color.White else AppAccent, contentColor = Color.Black),
+        shape = ButtonDefaults.shape,
+        colors = ButtonDefaults.buttonColors(containerColor = AppAccent, contentColor = Color.Black),
         modifier = modifier,
     ) {
-        Text(text, fontFamily = if (immersive) com.music.spotui.ui.look.ImmersiveSans else null, fontSize = 16.sp,
-            fontWeight = if (immersive) FontWeight.SemiBold else FontWeight.Bold)
+        Text(text, fontFamily = null, fontSize = 16.sp,
+            fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun SetupLinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     TextButton(onClick = onClick, modifier = modifier) {
-        Text(text, color = if (isImmersive()) Color.White else AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-            fontFamily = if (isImmersive()) com.music.spotui.ui.look.ImmersiveSans else null)
+        Text(text, color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            fontFamily = null)
     }
 }
 
 /** A card of the setup: Classic's dark grey, Immersive's raised grouped-list fill. */
 @Composable
 private fun Modifier.setupCard(): Modifier =
-    if (isImmersive()) this.fillMaxWidth().clip(Immersive.Card).background(Immersive.Raised.copy(alpha = 0.92f))
-    else this.fillMaxWidth().background(tone(0xFF1E1E1E), RoundedCornerShape(12.dp))
+    this.fillMaxWidth().background(tone(0xFF1E1E1E), RoundedCornerShape(12.dp))
 
 /** A card of the intro and extensions steps: an accent icon, a title and a line of detail. */
 @Composable
 private fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, modifier: Modifier = Modifier) {
-    val immersive = isImmersive()
-    val accent = if (immersive) Immersive.Accent else AppAccent
+    val accent = AppAccent
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.setupCard().padding(16.dp),
@@ -498,7 +474,7 @@ private fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 
 @Composable
 private fun SetupRow(title: String, detail: String, on: Boolean, modifier: Modifier = Modifier, onEnable: () -> Unit) {
-    val accent = if (isImmersive()) Immersive.Accent else AppAccent
+    val accent = AppAccent
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.setupCard().padding(16.dp),
@@ -521,12 +497,10 @@ private fun SetupRow(title: String, detail: String, on: Boolean, modifier: Modif
 
 @Composable
 private fun CardTitle(text: String) {
-    if (isImmersive()) Text(text, style = Immersive.BodyStrong)
-    else Text(text, color = AppText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    Text(text, color = AppText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
 private fun CardDetail(text: String, lineHeight: androidx.compose.ui.unit.TextUnit = 18.sp) {
-    if (isImmersive()) Text(text, style = Immersive.Caption.copy(fontSize = 13.sp, lineHeight = lineHeight))
-    else Text(text, color = AppMuted, fontSize = 13.sp, lineHeight = lineHeight)
+    Text(text, color = AppMuted, fontSize = 13.sp, lineHeight = lineHeight)
 }

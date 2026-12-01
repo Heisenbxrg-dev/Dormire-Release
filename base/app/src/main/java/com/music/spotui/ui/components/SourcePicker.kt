@@ -38,9 +38,6 @@ import com.music.spotui.di.SongPlayer
 import com.music.spotui.extensions.ExtensionAudio
 import com.music.spotui.extensions.Extensions
 import com.music.spotui.extensions.ACCOUNT_SOURCE
-import com.music.spotui.ui.immersive.Immersive
-import com.music.spotui.ui.immersive.pages.ImmersiveChoiceRow
-import com.music.spotui.ui.immersive.pages.ImmersiveGroupRow
 import com.music.spotui.ui.theme.AppAccent
 import com.music.spotui.ui.theme.AppMuted
 import com.music.spotui.ui.theme.AppText
@@ -57,7 +54,7 @@ private class SourceChoices(val ids: List<String>, val names: Map<String, String
  * The quality sheet's Source section: another audio source for this song and the next ones, until
  * the app restarts (SongPlayer.switchSource, Extensions.setSessionSource); "Back to my order" while
  * one is. Nothing without an audio-source extension on, or for an episode (Spotify's own).
- * Drawn in each look's own way ([ImmersiveSourcePicker], [ClassicSourcePicker]).
+ * Drawn by [ClassicSourcePicker].
  */
 @Composable
 fun SourcePicker(modifier: Modifier = Modifier) {
@@ -98,8 +95,7 @@ fun SourcePicker(modifier: Modifier = Modifier) {
     }
     val reset = { Extensions.setSessionSource(null) }
     val c = SourceChoices(ids, names, playing, lead, asking)
-    if (com.music.spotui.ui.navigation.isImmersive()) ImmersiveSourcePicker(c, pick, reset, modifier)
-    else ClassicSourcePicker(c, pick, reset, modifier)
+    ClassicSourcePicker(c, pick, reset, modifier)
 }
 
 /** What a source's row says under its name: being asked, first for this session, playing now; else, for the account's player, what it is. */
@@ -110,24 +106,6 @@ private fun detailOf(c: SourceChoices, id: String): String? = when (id) {
     c.playing -> stringResource(R.string.source_pick_playing)
     ACCOUNT_SOURCE -> stringResource(R.string.sources_account_player)
     else -> null
-}
-
-/** Immersive: as its Settings pages and the streaming levels under it, a grouped card with a check on the source playing. */
-@Composable
-private fun ImmersiveSourcePicker(c: SourceChoices, pick: (String) -> Unit, reset: () -> Unit, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).selectableGroup()) {
-        Text(stringResource(R.string.source_pick_title), style = Immersive.Headline, modifier = Modifier.padding(top = 4.dp))
-        Text(stringResource(R.string.source_pick_detail), style = Immersive.Caption.copy(color = Color.White.copy(alpha = 0.72f)),
-            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
-        Column(Modifier.fillMaxWidth().clip(Immersive.Card).background(Immersive.Raised.copy(alpha = 0.92f))) {
-            c.ids.forEachIndexed { i, id ->
-                ImmersiveChoiceRow(c.names[id] ?: id, selected = id == c.playing, detail = detailOf(c, id), onClick = { pick(id) })
-                if (i < c.ids.lastIndex || c.lead != null) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(Immersive.Separator))
-            }
-            if (c.lead != null) ImmersiveGroupRow(stringResource(R.string.source_pick_reset), detail = stringResource(R.string.source_pick_reset_detail),
-                icon = Icons.Rounded.Restore, onClick = reset)
-        }
-    }
 }
 
 /** Classic: as the streaming levels under it, radio rows, the source playing selected. */
