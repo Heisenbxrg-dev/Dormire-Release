@@ -479,10 +479,16 @@ private fun LyricsList(
     }
     var noteOpen by remember(trackKey) { mutableStateOf<Int?>(null) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    noteOpen?.let { n ->
-        com.music.spotui.ui.immersive.sheets.ImmersiveMeaningSheet(
-            trackId, genTitle, genArtist, n, coverUrl = Graph.currentSongState.coverUri.value,
-        ) { noteOpen = null }
+    noteOpen?.let { _ ->
+        // Dormire has no Immersive sheets: the Genius words open in the app's own sheet.
+        val loaded = androidx.compose.runtime.produceState<com.music.spotui.data.api.GeniusMeaning.Meaning?>(null, trackId, genTitle, genArtist) {
+            value = com.music.spotui.data.api.GeniusMeaning.current.value?.takeIf { it.first == trackId }?.second
+                ?: com.music.spotui.data.api.GeniusMeaning.cached(genTitle, genArtist)
+                ?: runCatching { com.music.spotui.data.api.GeniusMeaning.find(genTitle, genArtist) }.getOrNull()
+        }.value
+        loaded?.let { m ->
+            com.music.spotui.ui.components.AboutSheet(m, androidx.compose.ui.graphics.Color(0xFF111115)) { noteOpen = null }
+        }
     }
     val noteMeasurer = rememberTextMeasurer(cacheSize = 16)
 
