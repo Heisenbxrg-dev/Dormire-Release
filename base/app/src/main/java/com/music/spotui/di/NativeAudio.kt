@@ -23,6 +23,7 @@ import app.myspoti.host.android.NativeTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -244,6 +245,8 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
 
     private fun log(line: String) {
         Logbook.log("native: $line")
+        // Also in logcat, so the "copy log" button of Settings carries it (it was missing there).
+        android.util.Log.i("DormireNative", line)
         synchronized(ring) {
             ring.addLast("${System.currentTimeMillis() % 100_000_000} $line")
             while (ring.size > 400) ring.removeFirst()
@@ -311,6 +314,11 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                 if (ev is EngineEvent.Failure && ev.message.startsWith("player:")) setAside(ev.message)
                 // The dealer closed: no command reaches the engine any more; the next use starts it again.
                 if (ev is EngineEvent.Disconnected) dropped(e)
+                // Workaround for the stall after a few songs: every RESTART_EVERY songs the engine and its player start afresh.
+                if (ev is EngineEvent.TrackLoading && engine === e && !mirrors && ++loadsSinceStart >= RESTART_EVERY) {
+                    loadsSinceStart = 0
+                    restartSoon(e)
+                }
                 if (ev is EngineEvent.ContextEnded && com.music.spotui.data.preferences.AutoplayPref.on) {
                     val ended = e.now.value
                     if (ended != null) scope.launch {
@@ -337,6 +345,42 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         engine = e
         _current.value = e
         e
+    }
+
+    private const val RESTART_EVERY = 3
+    @Volatile private var loadsSinceStart = 0
+    private val restarting = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Once the song just loaded really plays, the engine and its player are closed and started again, and the
+     * account's playback is taken back ("restore": same song, same place, same queue and pause state).
+     */
+    private fun restartSoon(e: NativeEngine) {
+        if (!restarting.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                val playing = kotlinx.coroutines.withTimeoutOrNull(15_000) {
+                    e.now.first { it != null && it.playing && !it.buffering }
+                }
+                if (playing == null || engine !== e || mirrors) return@launch
+                kotlinx.coroutines.delay(1_500)
+                if (engine !== e || mirrors || e.now.value?.playing != true) return@launch
+                log("restart: $RESTART_EVERY songs played, the engine starts afresh")
+                stop()
+                val fresh = started(Graph.app, forceL3 = false)
+                foreground()
+                val since = fresh.clockMs()
+                fresh.transfer("restore")
+                fresh.awaitLoaded(null, since, LOAD_WAIT_MS)
+                log("restart: done")
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                log("restart failed: ${t.javaClass.simpleName}: ${t.message}")
+            } finally {
+                loadsSinceStart = 0
+                restarting.set(false)
+            }
+        }
     }
 
     private fun dropped(e: NativeEngine) {

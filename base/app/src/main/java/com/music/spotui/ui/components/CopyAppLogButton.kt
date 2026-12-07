@@ -32,7 +32,9 @@ fun CopyAppLogButton() {
                 val report = withContext(Dispatchers.IO) {
                     val file = File.createTempFile("dormire-logcat-", ".txt", context.cacheDir)
                     try {
-                        val process = ProcessBuilder("logcat", "-d", "-v", "threadtime", "--pid=${android.os.Process.myPid()}", "-t", "1500")
+                        val process = ProcessBuilder("logcat", "-d", "-v", "threadtime", "--pid=${android.os.Process.myPid()}", "-t", "4000",
+                            // The engine's own lines (DormireNative) and the player's errors, then warnings and up: the codec chatter at debug level filled the 1500 lines in 20 seconds.
+                            "DormireNative:V", "ExoPlayerImplInternal:V", "AndroidRuntime:V", "*:W")
                             .redirectErrorStream(true).redirectOutput(file).start()
                         if (!process.waitFor(5, TimeUnit.SECONDS)) {
                             process.destroyForcibly()
