@@ -1188,16 +1188,12 @@ object SongPlayer {
      * (busy, reloading) is sent once more instead of leaving the old song playing.
      */
     private suspend fun playChecked(itemUri: String, isLatest: () -> Boolean, play: suspend () -> Unit) {
-        if (NativeAudio.on && phonePlays) {
+        if (NativeAudio.on && _activeDevice.value == null) {
             play()
             return
         }
-        // A song picked while a console, TV or speaker plays: a play by name starts on this phone, so it is
-        // handed straight back to that device (a brief start here, then it plays there).
-        val keep = remoteToKeep()
         val before = api.player.state.value?.item?.uri
         play()
-        if (keep != null) handBack(keep)
         repeat(2) { attempt ->
             val moved = kotlinx.coroutines.withTimeoutOrNull(PLAY_CHECK_MS) {
                 api.player.state.first { s ->
@@ -1206,50 +1202,8 @@ object SongPlayer {
                 }
             }
             if (moved != null || !isLatest()) return
-            if (attempt == 0) {
-                Log.w(TAG, "play of $itemUri not taken: sent again")
-                play()
-                if (keep != null) handBack(keep)
-            }
+            if (attempt == 0) { Log.w(TAG, "play of $itemUri not taken: sent again"); play() }
         }
-    }
-
-    /**
-     * Moves the song that just started on this phone back to [device]. Not at once: Spotify still lists
-     * [device] as the active one for a moment after the phone starts, and a transfer to the device that is
-     * already the active one does nothing. Waits (up to ~3 s) until another device is the active one, then transfers.
-     */
-    private suspend fun handBack(device: ConnectDevice) {
-        var taken = false
-        repeat(8) {
-            if (taken) return@repeat
-            runCatching { api.devices.refresh() }
-            val active = api.devices.devices.value.firstOrNull { it.active }
-            if (active != null && active.id != device.id) taken = true else kotlinx.coroutines.delay(400)
-        }
-        val result = runCatching { api.devices.transfer(device.id) }
-        app.myspoti.host.android.Logbook.log(
-            "connect: picked song handed back to ${device.name} (${device.type.lowercase()}): phone became active=$taken, transfer ${if (result.isSuccess) "sent" else "failed: ${result.exceptionOrNull()?.message}"}",
-        )
-    }
-
-    /**
-     * The device a picked song should stay on: the one playing now when it is a kind started on purpose
-     * (console, TV, speaker...) or the one picked in the app; null when this phone plays, or when another
-     * phone or computer of the account does (a pick there plays here, as before).
-     */
-    private suspend fun remoteToKeep(): ConnectDevice? {
-        var device = _activeDevice.value
-        if (device == null && MyspotiRuntime.spotify.player.playsElsewhere.value) {
-            runCatching { api.devices.refresh() }
-            device = api.devices.devices.value.firstOrNull { it.active && !it.local }
-                ?.let { ConnectDevice(it.id, it.name, it.type, false, true) }
-        }
-        val d = device ?: return null
-        val keep = d.id == chosenRemote ||
-            d.type.uppercase().replace("_", "") in KEEP_REMOTE_TYPES ||
-            d.name.contains("playstation", true) || d.name.contains("ps5", true)
-        return d.takeIf { keep }
     }
 
     /** Remember the Spotify context the given play keys belong to. */
@@ -2084,7 +2038,6 @@ object SongPlayer {
      */
     fun next(by: String = "user") {
         Log.d(TAG, "next tapped")
-        if (_activeDevice.value == null && chosenRemote != null) refreshDevice()
         app.myspoti.host.android.Logbook.log("next asked by $by")
         userActed()
         Haptics.click()
@@ -2111,7 +2064,7 @@ object SongPlayer {
         // burst of "next" commands left the Web Player out of step (state conflicts, then a
         // player stuck until reloaded), and each song skipped through asks for a licence.
         val now = SystemClock.elapsedRealtime()
-        if (NativeAudio.on && phonePlays) {
+        if (NativeAudio.on && _activeDevice.value == null) {
             cancelBurst()
             pendingSkip = 0
             pendingTrackId = null
@@ -2237,7 +2190,7 @@ object SongPlayer {
         transport(waitReady = !stateSeen, checkAfter = true, pullBack = false, done = { ok -> skipDone(shown, ok) }) {
             if (target == null) api.player.next() else api.player.skipTo(target)
         }
-        if (target != null && (!NativeAudio.on || !phonePlays)) {
+        if (target != null && (!NativeAudio.on || _activeDevice.value != null)) {
             burstTarget = target
             burstContext = _nowPlaying.value.contextUri
             burstSeq++
@@ -2265,7 +2218,7 @@ object SongPlayer {
     private val verifyBurst = Runnable {
         val t = burstTarget ?: return@Runnable
         burstTarget = null
-        if (NativeAudio.on && phonePlays) return@Runnable
+        if (NativeAudio.on && _activeDevice.value == null) return@Runnable
         val seq = burstSeq
         val tap = verifyTap
         // A newer tap, pick or pause: the user moved on (a reported log: a previous pressed
@@ -2334,7 +2287,7 @@ object SongPlayer {
         skipSentAt = now
         positionMs = 0L
         positionAt = now
-        if (NativeAudio.on && phonePlays) {
+        if (NativeAudio.on && _activeDevice.value == null) {
             pendingSkip = 0
             pendingTrackId = null
             pendingItemUri = null
@@ -2398,7 +2351,7 @@ object SongPlayer {
                 if (order.size > 1) api.player.addToQueue(order.drop(1).map { it.url })
             } else {
                 api.player.play(ctx)
-                if (NativeAudio.on && phonePlays) return@transport
+                if (NativeAudio.on && _activeDevice.value == null) return@transport
             }
             kotlinx.coroutines.delay(1500)
             api.player.setShuffle(true)
@@ -2672,7 +2625,6 @@ object SongPlayer {
 
     fun seekTo(ms: Long) {
         if (LocalPlayer.active.value) { LocalPlayer.seekTo(ms); return }
-        if (_activeDevice.value == null && chosenRemote != null) refreshDevice()
         cancelBurst()
         val now = SystemClock.elapsedRealtime()
         positionMs = ms
@@ -2914,16 +2866,6 @@ object SongPlayer {
             chosen = value
             runCatching { chosenPrefs().edit().putString("device", value).putLong("at", System.currentTimeMillis()).apply() }
         }
-    /**
-     * This phone is the one playing: no other device is active, as the page's watcher reads it live
-     * ([playsElsewhere], read every few seconds). It does NOT look at [chosenRemote]: that pick is kept
-     * 24 hours, and while it stood after the PS5 was left the songs went on through the page's silent
-     * web player instead of this phone's engine (reported: the music moved to "Web Player" after a while).
-     */
-    private val phonePlays: Boolean get() = _activeDevice.value == null && !MyspotiRuntime.spotify.player.playsElsewhere.value
-
-    /** Device kinds that are never a "takeover": started on purpose, they keep the music (normalised, no underscores). */
-    private val KEEP_REMOTE_TYPES = setOf("GAMECONSOLE", "TV", "CASTVIDEO", "CASTAUDIO", "SPEAKER", "AVR", "STB", "AUDIODONGLE", "AUTOMOBILE")
     @Volatile private var chosen: String? = null
     @Volatile private var chosenLoaded = false
     private fun chosenPrefs() = Graph.app.getSharedPreferences("myspoti_connect_choice", Context.MODE_PRIVATE)
@@ -2959,14 +2901,6 @@ object SongPlayer {
         _activeDevice.value = active?.takeIf { !it.local }?.let { ConnectDevice(it.id, it.name, it.type, false, true) }
         val remote = _activeDevice.value ?: return
         if (remote.id == chosenRemote) return
-        // A console, TV or speaker already playing was started on purpose (the PS5's own Spotify, a pick
-        // made before a restart): it keeps the music and its commands go to it. Only another phone,
-        // tablet or computer of the account "taking over" is pulled back, as before.
-        if (remote.type.uppercase().replace("_", "") in KEEP_REMOTE_TYPES || remote.name.contains("playstation", true) || remote.name.contains("ps5", true)) {
-            app.myspoti.host.android.Logbook.log("connect: ${remote.type.lowercase()} kept as the playing device, not pulled back")
-            chosenRemote = remote.id
-            return
-        }
         // A Jam joined here: the music plays on the host's device and the commands go to it (Connect,
         // to the session's device): pulling it back took the host's playback away and broke the Jam.
         // (The Jam is read again first when none is known: after a restart the app has not read it yet.)
