@@ -245,6 +245,9 @@ class Media3DrmPlayer(
         withContext(appDispatcher) {
             val item = items.getOrPut(uriOf(media)) { CdnItem(media, http, log) }
             val preloaded = preloads.containsKey(media.fileId)
+            // A preload of a song that is not the one loaded (the user jumped elsewhere) would hold
+            // its DRM session for good, and the CDM runs out of sessions after a while.
+            preloads.keys.filter { it != media.fileId }.forEach { id -> preloads.remove(id)?.let(::releaseOnPlayback) }
             // Items neither current nor preloaded are dropped with their buffers.
             items.keys.retainAll(setOf(item.uri.toString()) + preloads.keys.mapNotNull { id -> items.values.firstOrNull { it.media.fileId == id }?.uri?.toString() })
             current = item

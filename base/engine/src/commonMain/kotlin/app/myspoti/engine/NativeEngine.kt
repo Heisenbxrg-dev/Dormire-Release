@@ -825,7 +825,15 @@ class NativeEngine(
         val next = resolved?.first
         val nextState = resolved?.second
         val nextTrack = resolved?.third
-        finalize(p, "trackdone", nextState?.id, shownPosition, keepMachine = true)
+        // The reports are telemetry: if one fails (network, 5xx, 429, expired token) the next song
+        // must still start, else the player stays on a finished song and nothing advances it.
+        try {
+            finalize(p, "trackdone", nextState?.id, shownPosition, keepMachine = true)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emit(EngineEvent.Failure("finalize of ${p.track.metadata.uri} at the end: ${e.message}"))
+        }
         current = null
         if (next == null || nextState == null || nextTrack == null) {
             player.stop()
