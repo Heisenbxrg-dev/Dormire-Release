@@ -1240,6 +1240,9 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
      */
     val skipChained: kotlinx.coroutines.flow.SharedFlow<Unit> = _skipChained
 
+    /** The user skipped through the account's audio without passing by [next]/[previous] (the taps sent in a burst): a move of theirs. */
+    fun userMoved() { userMoveAt = clock() }
+
     /**
      * One Logbook line for each change of song with the reason (a command, an ad, the song's end,
      * or the page on its own), so a report of songs skipping says which. The page moving on by
@@ -1262,6 +1265,9 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         // The page only mirrors a song of an extension (heard from the phone's own player): pausing
         // it would not stop what the user hears, and the mirror sends its song again.
         if (playbackHeld() || mirrored) { skipChain.reset(); return }
+        // Skipping fast through the engine: one command explains one change, so a burst of taps leaves
+        // changes "by themselves" and the chain paused the user's own skipping. Not the page's doing here.
+        if (engineHolds() && now - userMoveAt <= SKIP_BURST_GRACE_MS) { skipChain.reset(); return }
         if (skipChain.record(cause, played, now)) {
             bridge.logger?.invoke("skip chain: the page moved on by itself three times in a row after a few seconds each (now on ${to.name}): paused")
             _skipChained.tryEmit(Unit)
@@ -2354,6 +2360,8 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         const val HAVE_FUTURE_DATA = 3
         /** The next song is preloaded once the current one has played that long. */
         const val PRELOAD_AFTER_MS = 2_000L
+        /** A skip of the user this recent, with the engine playing, is why the song changed (see [noteTrackChange]). */
+        const val SKIP_BURST_GRACE_MS = 15_000L
         /** Licence answers of each page logged with what they were for (see [onLicence]). */
         const val PAGE_LICENCES_LOGGED = 3
         /** Licences refused within [LICENCE_REFUSALS_MS] that stop playback (see [LicenceRefusals]). */

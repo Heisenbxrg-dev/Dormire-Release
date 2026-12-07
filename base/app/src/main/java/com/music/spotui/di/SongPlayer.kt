@@ -2073,6 +2073,7 @@ object SongPlayer {
             skipSentAt = now
             positionMs = 0L
             positionAt = now
+            MyspotiRuntime.spotify.player.userMoved()
             NativeAudio.skipNextQueued()
             return
         }
@@ -2291,6 +2292,7 @@ object SongPlayer {
             pendingSkip = 0
             pendingTrackId = null
             pendingItemUri = null
+            MyspotiRuntime.spotify.player.userMoved()
             NativeAudio.skipPrevQueued()
             return
         }
