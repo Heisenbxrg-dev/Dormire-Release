@@ -215,6 +215,8 @@ object LyricsApi {
 
     /** The providers that can be tried for [track], in the order the resolver prefers them; the extensions giving lyrics come last (`ext:<id>`). */
     fun sources(track: Track): List<Source> = buildList {
+        // Juice WRLD's songs: juicewrld.io, first for his files on the phone (the resolver's default there).
+        if (JuiceWrldLyrics.isJuiceWrld(track.artist)) add(Source("juicewrld", JuiceWrldLyrics.PROVIDER, true, allSetAside("juicewrld")))
         if (track.trackId.isNotBlank()) add(Source("spotify", "Spotify", words = true))
         if (track.trackId.isNotBlank()) add(Source("amll", "AMLL TTML DB", true, allSetAside("amll")))
         add(Source("lyricsplus", "LyricsPlus", true, allSetAside(*LYRICS_PLUS.toTypedArray())))
@@ -231,6 +233,7 @@ object LyricsApi {
     fun sourceOf(lyrics: Lyrics): String? {
         val p = lyrics.provider.orEmpty().lowercase()
         return when {
+            "juicewrld" in p -> "juicewrld"
             "amll" in p -> "amll"
             "lyricsplus" in p -> "lyricsplus"
             "lrc.red" in p -> "lrcred"
@@ -261,6 +264,7 @@ object LyricsApi {
                 sourceId == "spotify" -> fromSpotify(track)
                 sourceId.startsWith("ext:") -> com.music.spotui.extensions.Extensions.lyricsFromExtension(
                     sourceId.removePrefix("ext:"), track.trackId, track.title, track.artist, track.album, durationMs, track.coverUrl)
+                sourceId == "juicewrld" -> byHand { fromJuiceWrld(track) }
                 sourceId == "amll" -> byHand { fromAmll(track.trackId) }
                 sourceId == "lyricsplus" -> byHand { fromLyricsPlus(asked, title, artist, durationMs) }
                 sourceId == "lrcred" -> byHand { fromLrcRed(asked, title, artist, durationMs) }
@@ -318,8 +322,11 @@ object LyricsApi {
                 com.music.spotui.extensions.Extensions.lyricsFor(track.trackId, track.title, track.artist, track.album, track.durationMs, track.coverUrl)
             }
         } else null
-        val own = if (wordSync) wordFirst(track) else fromSpotify(track) ?: lineFallbacks(track)
+        // A file of the phone by Juice WRLD: juicewrld.io first, whose lyrics are timed for his unreleased songs.
+        val jw = if (JuiceWrldLyrics.isDefaultFor(track.trackId, track.artist)) asking("juicewrld", track) { fromJuiceWrld(track) } else null
+        val own = jw ?: if (wordSync) wordFirst(track) else fromSpotify(track) ?: lineFallbacks(track)
         val answer = when {
+            jw != null -> { ext?.cancel(); null }
             ext == null -> null
             own != null && com.music.spotui.extensions.LyricsMerge.level(own) == 3 && com.music.spotui.extensions.LyricsMerge.isSpotifyComplete(own) &&
                 LyricsExtras.hasBacks(own) -> { ext.cancel(); null }
@@ -638,6 +645,16 @@ object LyricsApi {
             provider = sp.provider ?: "Spotify",
             colors = if (bg != null && text != null && hi != null) LyricsColors(bg, text, hi) else null,
         )
+    }
+
+    // ── juicewrld.io: Juice WRLD's songs, unreleased ones too, timed by line and by word ──
+    private fun fromJuiceWrld(track: Track): Lyrics? {
+        val query = JuiceWrldLyrics.searchTitle(track.title).takeIf { it.length >= 2 } ?: return null
+        val found = httpGet("${JuiceWrldLyrics.BASE}/songs?q=${enc(query)}&hasLyrics=true&limit=20", timeoutMs = 6000, provider = "juicewrld")
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONArray("data") ?: return null
+        val id = JuiceWrldLyrics.pickSong(found, track.title, track.durationMs) ?: return null
+        val body = httpGet("${JuiceWrldLyrics.BASE}/songs/${enc(id)}/lyrics?format=json", timeoutMs = 6000, provider = "juicewrld") ?: return null
+        return runCatching { JuiceWrldLyrics.parse(JSONObject(body)) }.getOrNull()?.takeIf { !it.isEmpty }
     }
 
     // ── 4. NetEase Cloud Music (line-synced LRC) ──
