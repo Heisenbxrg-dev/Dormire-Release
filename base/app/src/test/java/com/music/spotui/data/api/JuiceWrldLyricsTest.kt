@@ -1,6 +1,5 @@
 package com.music.spotui.data.api
 
-import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,8 +8,18 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** juicewrld.io: which songs are his, which hit is the file's song, and how the timed lyrics are read. */
+/** juicewrldapi: which songs are his, which hit is the file's song, and how its lyrics are read. */
 class JuiceWrldLyricsTest {
+    // /songs/?search=bottle, cut down: the released-less "unreleased" song with its LRC, and its Pro Tools session without lyrics.
+    private val answer = JSONObject(
+        """{"count":2,"next":null,"previous":null,"results":[
+        {"id":94444,"name":"Bottle","category":"unreleased","track_titles":["Bottle"],"credited_artists":"Juice WRLD","length":"3:06",
+         "lyrics":"Ooh, drownin' in a Hennessy bottle\nYeah (Ooh-ooh)","has_lyrics":true,
+         "synced_lyrics":"[00:00.76] Ooh, drownin' in a Hennessy bottle\n[00:08.16] Yeah (Ooh-ooh)\n[00:10.98] Drownin' in a Hennessy bottle (Bottle)"},
+        {"id":96088,"name":"Bottle","category":"recording_session","track_titles":["Bottle"],"credited_artists":"Juice WRLD","length":"",
+         "lyrics":"","synced_lyrics":"","has_lyrics":false}]}""",
+    ).getJSONArray("results")
+
     @Test fun hisFilesWithoutASpotifyIdAreTheDefault() {
         assertTrue(JuiceWrldLyrics.isDefaultFor("", "Juice WRLD"))
         assertTrue(JuiceWrldLyrics.isDefaultFor("", "JuiceWRLD, Future"))
@@ -23,44 +32,38 @@ class JuiceWrldLyricsTest {
         assertEquals("Lucid Dreams", JuiceWrldLyrics.searchTitle("Lucid Dreams (feat. Someone)"))
     }
 
-    private fun items(vararg o: String) = JSONArray(o.toList().map { JSONObject(it) })
-
-    @Test fun theClosestLengthWinsAndAnotherSongDoesNot() {
-        val list = items(
-            """{"id":"1","title":"Bandit","hasLyrics":true,"duration":{"seconds":200}}""",
-            """{"id":"2","title":"Bandit","hasLyrics":true,"duration":{"seconds":150}}""",
-            """{"id":"3","title":"Other","hasLyrics":true,"duration":{"seconds":151}}""",
-        )
-        assertEquals("2", JuiceWrldLyrics.pickSong(list, "Bandit (Unreleased)", 152_000))
-        assertNull(JuiceWrldLyrics.pickSong(list, "Bandit", 100_000))
-        assertEquals("1", JuiceWrldLyrics.pickSong(list, "Bandit", 0))
+    @Test fun aLengthIsRead() {
+        assertEquals(186_000L, JuiceWrldLyrics.lengthMs("3:06"))
+        assertEquals(3_966_000L, JuiceWrldLyrics.lengthMs("1:06:06"))
+        assertEquals(0L, JuiceWrldLyrics.lengthMs(""))
     }
 
-    @Test fun linesAreTimedAndWordsKeepTheirSpaces() {
-        val o = JSONObject(
-            """{"data":{"synced":true,"wordSynced":true,"lines":[
-                {"index":0,"text":"Hello there","startMs":1000,"endMs":2000,"words":[
-                    {"text":"Hello","startMs":1000,"endMs":1400},{"text":"there","startMs":1500,"endMs":2000}]},
-                {"index":1,"text":"","startMs":3000,"endMs":3500},
-                {"index":2,"text":"","startMs":4000,"endMs":4500}]}}""",
-        )
-        val l = JuiceWrldLyrics.parse(o)
+    @Test fun theSongWithLyricsIsPickedForItsTitleAndLength() {
+        assertEquals(94444, JuiceWrldLyrics.pick(answer, "Bottle (Unreleased)", 185_000)!!.getInt("id"))
+        // No length known for the file: the title is enough.
+        assertEquals(94444, JuiceWrldLyrics.pick(answer, "Juice WRLD - Bottle", 0)!!.getInt("id"))
+        // Another recording, another song, or none with lyrics.
+        assertNull(JuiceWrldLyrics.pick(answer, "Bottle", 120_000))
+        assertNull(JuiceWrldLyrics.pick(answer, "Bandit", 186_000))
+    }
+
+    @Test fun theLrcIsReadLineByLine() {
+        val l = JuiceWrldLyrics.parse(JuiceWrldLyrics.pick(answer, "Bottle", 186_000)!!)
         assertNotNull(l)
         assertTrue(l!!.synced)
-        assertEquals("juicewrld.io", l.provider)
-        assertEquals(listOf("Hello there", "♪"), l.lines.map { it.text })
-        assertEquals("Hello there", l.lines[0].words!!.joinToString("") { it.text })
-        assertEquals(1500L, l.lines[0].words!![1].startMs)
+        assertEquals("juicewrldapi", l.provider)
+        assertEquals(listOf(760L, 8160L, 10980L), l.lines.map { it.timeMs })
+        assertEquals("Yeah (Ooh-ooh)", l.lines[1].text)
     }
 
-    @Test fun untimedLyricsAreKeptAsPlainText() {
-        val l = JuiceWrldLyrics.parse(JSONObject("""{"synced":false,"plain":"one\ntwo","lines":[]}"""))
+    @Test fun plainLyricsAreKeptWhenThereIsNoTiming() {
+        val l = JuiceWrldLyrics.parse(JSONObject("""{"lyrics":"one\ntwo","synced_lyrics":""}"""))
         assertNotNull(l)
         assertFalse(l!!.synced)
         assertEquals(listOf("one", "two"), l.lines.map { it.text })
     }
 
     @Test fun nothingToShowIsNull() {
-        assertNull(JuiceWrldLyrics.parse(JSONObject("""{"synced":true,"lines":[]}""")))
+        assertNull(JuiceWrldLyrics.parse(JSONObject("""{"lyrics":"","synced_lyrics":""}""")))
     }
 }

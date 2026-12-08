@@ -215,8 +215,8 @@ object LyricsApi {
 
     /** The providers that can be tried for [track], in the order the resolver prefers them; the extensions giving lyrics come last (`ext:<id>`). */
     fun sources(track: Track): List<Source> = buildList {
-        // Juice WRLD's songs: juicewrld.io, first for his files on the phone (the resolver's default there).
-        if (JuiceWrldLyrics.isJuiceWrld(track.artist)) add(Source("juicewrld", JuiceWrldLyrics.PROVIDER, true, allSetAside("juicewrld")))
+        // Juice WRLD's songs: juicewrldapi, first for his files on the phone (the resolver's default there).
+        if (JuiceWrldLyrics.isJuiceWrld(track.artist)) add(Source("juicewrld", JuiceWrldLyrics.PROVIDER, false, allSetAside("juicewrld")))
         if (track.trackId.isNotBlank()) add(Source("spotify", "Spotify", words = true))
         if (track.trackId.isNotBlank()) add(Source("amll", "AMLL TTML DB", true, allSetAside("amll")))
         add(Source("lyricsplus", "LyricsPlus", true, allSetAside(*LYRICS_PLUS.toTypedArray())))
@@ -322,7 +322,7 @@ object LyricsApi {
                 com.music.spotui.extensions.Extensions.lyricsFor(track.trackId, track.title, track.artist, track.album, track.durationMs, track.coverUrl)
             }
         } else null
-        // A file of the phone by Juice WRLD: juicewrld.io first, whose lyrics are timed for his unreleased songs.
+        // A file of the phone by Juice WRLD: juicewrldapi first, whose lyrics are timed for his unreleased songs.
         val jw = if (JuiceWrldLyrics.isDefaultFor(track.trackId, track.artist)) asking("juicewrld", track) { fromJuiceWrld(track) } else null
         val own = jw ?: if (wordSync) wordFirst(track) else fromSpotify(track) ?: lineFallbacks(track)
         val answer = when {
@@ -647,14 +647,13 @@ object LyricsApi {
         )
     }
 
-    // ── juicewrld.io: Juice WRLD's songs, unreleased ones too, timed by line and by word ──
+    // ── juicewrldapi: Juice WRLD's songs, unreleased ones too, timed by line (an LRC) ──
     private fun fromJuiceWrld(track: Track): Lyrics? {
         val query = JuiceWrldLyrics.searchTitle(track.title).takeIf { it.length >= 2 } ?: return null
-        val found = httpGet("${JuiceWrldLyrics.BASE}/songs?q=${enc(query)}&hasLyrics=true&limit=20", timeoutMs = 6000, provider = "juicewrld")
-            ?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONArray("data") ?: return null
-        val id = JuiceWrldLyrics.pickSong(found, track.title, track.durationMs) ?: return null
-        val body = httpGet("${JuiceWrldLyrics.BASE}/songs/${enc(id)}/lyrics?format=json", timeoutMs = 6000, provider = "juicewrld") ?: return null
-        return runCatching { JuiceWrldLyrics.parse(JSONObject(body)) }.getOrNull()?.takeIf { !it.isEmpty }
+        val found = httpGet("${JuiceWrldLyrics.BASE}/songs/?search=${enc(query)}&page_size=50", timeoutMs = 8000, provider = "juicewrld")
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONArray("results") ?: return null
+        val song = JuiceWrldLyrics.pick(found, track.title, track.durationMs) ?: return null
+        return runCatching { JuiceWrldLyrics.parse(song) }.getOrNull()?.takeIf { !it.isEmpty }
     }
 
     // ── 4. NetEase Cloud Music (line-synced LRC) ──
