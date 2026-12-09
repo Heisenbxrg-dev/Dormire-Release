@@ -2953,6 +2953,8 @@ object SongPlayer {
     private var bounceCount = 0
     @Volatile private var bouncing = false
     private const val BOUNCE_EVERY = 3
+    private const val BOUNCE_TRIES = 4
+    private const val BOUNCE_GAP_MS = 500L
 
     private fun countTrackForBounce() {
         val id = chosenRemote
@@ -2969,13 +2971,35 @@ object SongPlayer {
                 val remote = api.devices.devices.value.firstOrNull { it.active && !it.local && it.id == id } ?: return@launch
                 if (api.jam.session.value != null) return@launch
                 Log.i(TAG, "bounce: ${remote.name} -> phone -> ${remote.name}")
+                val song = _nowPlaying.value.uri
                 kotlinx.coroutines.withTimeoutOrNull(PULL_BACK_WAIT_MS) { runCatching { api.devices.pullHere() } }
+                // The device is given a moment, and the transfer is checked (the device must be the active one
+                // and the song still playing): a PS5 answering late made the immediate retry fail.
                 var back = false
-                repeat(2) {
-                    if (!back) back = kotlinx.coroutines.withTimeoutOrNull(PULL_BACK_WAIT_MS) { runCatching { api.devices.transfer(remote.id) } }?.isSuccess == true
+                var attempt = 0
+                while (!back && attempt < BOUNCE_TRIES) {
+                    attempt++
+                    kotlinx.coroutines.delay(BOUNCE_GAP_MS * attempt)
+                    if (api.jam.session.value != null) break
+                    val sent = kotlinx.coroutines.withTimeoutOrNull(PULL_BACK_WAIT_MS) { runCatching { api.devices.transfer(remote.id) } }
+                    if (sent?.isSuccess != true) {
+                        app.myspoti.host.android.Logbook.log("bounce: try $attempt, transfer to ${remote.name} failed (${sent?.exceptionOrNull()?.message?.take(80) ?: "no answer"})")
+                        continue
+                    }
+                    kotlinx.coroutines.delay(BOUNCE_GAP_MS)
+                    runCatching { api.devices.refresh() }
+                    back = api.devices.devices.value.firstOrNull { it.active }?.id == remote.id
+                    if (!back) app.myspoti.host.android.Logbook.log("bounce: try $attempt, ${remote.name} is not the active device yet")
                 }
-                if (back) com.music.spotui.connect.SonosLocal.afterTransfer(remote.id, remote.name, true)
-                else Log.w(TAG, "bounce: ${remote.name} did not take the playback back")
+                if (back) {
+                    com.music.spotui.connect.SonosLocal.afterTransfer(remote.id, remote.name, true)
+                    // Active again but paused (the song unchanged): playing is asked once more.
+                    val st = api.player.state.value
+                    if (st != null && st.isPaused && st.item?.uri == song) runCatching { api.player.resume() }
+                    app.myspoti.host.android.Logbook.log("bounce: back on ${remote.name}")
+                } else {
+                    app.myspoti.host.android.Logbook.log("bounce: ${remote.name} did not take the playback back after $BOUNCE_TRIES tries")
+                }
                 devicesFreshUntil = 0L
             } finally {
                 bouncing = false
