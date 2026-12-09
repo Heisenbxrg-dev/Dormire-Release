@@ -881,6 +881,7 @@ object SongPlayer {
         if (trackChanged) {
             refreshCurrentLiked()
             refreshDevice()
+            countTrackForBounce()
             // The engine moved on by itself from a song no extension had: the new one is asked there.
             if (playing && !adState.value) main.post {
                 if (_nowPlaying.value.uri == uri) backToExtensions(song, leftId, upcomingSongs(song)) { intendPlaying(); playing = true; transport { api.player.resume() } }
@@ -2942,6 +2943,42 @@ object SongPlayer {
                 runCatching { api.player.seek(pos) }
             } else {
                 Log.i(TAG, "playback came back at $at ms (item ${now.item?.uri})")
+            }
+        }
+    }
+
+    // ── Refresh bounce ──
+    // On another device picked in Myspoti (a PS5, a speaker...), every [BOUNCE_EVERY] songs the playback goes
+    // back to this phone and at once to that device again. Never in a Jam, nor for a song played by this phone.
+    private var bounceCount = 0
+    @Volatile private var bouncing = false
+    private const val BOUNCE_EVERY = 3
+
+    private fun countTrackForBounce() {
+        val id = chosenRemote
+        if (id == null || id.startsWith("social-connect") || LocalPlayer.active.value || api.jam.session.value != null) { bounceCount = 0; return }
+        if (bouncing) return
+        if (++bounceCount < BOUNCE_EVERY) return
+        // Paused or an ad on: tried again at the next song.
+        if (!isPlaying() || adState.value) return
+        bounceCount = 0
+        bouncing = true
+        scope.launch {
+            try {
+                runCatching { api.devices.refresh() }
+                val remote = api.devices.devices.value.firstOrNull { it.active && !it.local && it.id == id } ?: return@launch
+                if (api.jam.session.value != null) return@launch
+                Log.i(TAG, "bounce: ${remote.name} -> phone -> ${remote.name}")
+                kotlinx.coroutines.withTimeoutOrNull(PULL_BACK_WAIT_MS) { runCatching { api.devices.pullHere() } }
+                var back = false
+                repeat(2) {
+                    if (!back) back = kotlinx.coroutines.withTimeoutOrNull(PULL_BACK_WAIT_MS) { runCatching { api.devices.transfer(remote.id) } }?.isSuccess == true
+                }
+                if (back) com.music.spotui.connect.SonosLocal.afterTransfer(remote.id, remote.name, true)
+                else Log.w(TAG, "bounce: ${remote.name} did not take the playback back")
+                devicesFreshUntil = 0L
+            } finally {
+                bouncing = false
             }
         }
     }
