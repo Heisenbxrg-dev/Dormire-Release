@@ -1721,8 +1721,17 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
     /** The native engine plays the account's songs now (not the page's element). */
     private fun engineHolds(): Boolean = outside()?.holdsPlayback == true
 
-    /** [audio] when it plays the account's songs now: turned on, and the page not the unheard mirror. */
-    private fun outside(): AccountAudio? = audio?.takeIf { it.on && !mirroring }
+    /**
+     * Set by the host: another device of the account (a console or speaker picked in the app, a Jam's
+     * host) is the one driven. The engine only plays on this phone: a play, skip or previous sent to
+     * it started the song here and took the playback away from that device (reported: on a PS5 or in
+     * a Jam, every song picked or skipped came back to the phone). The page's commands reach the
+     * active device instead. The engine keeps the commands while it holds the playback itself.
+     */
+    @Volatile var driveElsewhere: () -> Boolean = { false }
+
+    /** [audio] when it plays the account's songs now: turned on, not the unheard mirror, and no other device driven. */
+    private fun outside(): AccountAudio? = audio?.takeIf { it.on && !mirroring && !(driveElsewhere() && !it.holdsPlayback) }
 
     override suspend fun play(contextUri: Uri, trackUri: Uri?, index: Int?, positionMs: Long?, order: List<Uri>?) {
         userPlays()

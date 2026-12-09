@@ -119,6 +119,8 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     fun attach() {
         val spotify = MyspotiRuntime.spotify
         spotify.player.audio = this
+        // Another device picked (a PS5, a Jam's host): the account's commands go to it, not to the engine of this phone.
+        spotify.player.driveElsewhere = { SongPlayer.activeDevice.value != null }
         spotify.devices.ownDeviceId = { deviceId }
     }
 
