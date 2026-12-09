@@ -42,7 +42,11 @@ object LyricsApi {
         val durationMs: Long,
         val coverUrl: String = "",
     ) {
-        val key: String get() = trackId.ifBlank { "${title.lowercase()}|${artist.substringBefore(",").trim().lowercase()}" }
+        // A long file without an id (a session edit) is told from the other edits of the same title by its length.
+        val key: String get() = trackId.ifBlank {
+            "${title.lowercase()}|${artist.substringBefore(",").trim().lowercase()}" +
+                if (durationMs >= SessionLyrics.LONG_EDIT_MS) "|${durationMs / 1000}" else ""
+        }
     }
 
     // Cache by track: re-opening the lyrics (card + full screen ask for the same
@@ -185,6 +189,7 @@ object LyricsApi {
                 // (see [keepForOffline]) when there is no connection, or when nothing else had any.
                 // The user's own lyrics for the song (pasted or imported) always win.
                 (CustomLyrics.lyrics(track)?.also { cache[track.key] = it }
+                    ?: SessionLyrics.lyrics(track)?.also { cache[track.key] = it }
                     ?: LyricsDisk.read(track.key)?.also { cache[track.key] = it }
                     ?: (if (online()) null else kept(track))
                     ?: resolve(track)
@@ -217,6 +222,7 @@ object LyricsApi {
     fun sources(track: Track): List<Source> = buildList {
         // Juice WRLD's songs: juicewrldapi, first for his files on the phone (the resolver's default there).
         if (JuiceWrldLyrics.isJuiceWrld(track.artist)) add(Source("juicewrld", JuiceWrldLyrics.PROVIDER, false, allSetAside("juicewrld")))
+        if (JuiceWrldLyrics.isJuiceWrld(track.artist)) add(Source("session", "Session edit (LRCLIB + trascrizione)", false, allSetAside("lrclib")))
         if (track.trackId.isNotBlank()) add(Source("spotify", "Spotify", words = true))
         if (track.trackId.isNotBlank()) add(Source("amll", "AMLL TTML DB", true, allSetAside("amll")))
         add(Source("lyricsplus", "LyricsPlus", true, allSetAside(*LYRICS_PLUS.toTypedArray())))
@@ -265,6 +271,7 @@ object LyricsApi {
                 sourceId.startsWith("ext:") -> com.music.spotui.extensions.Extensions.lyricsFromExtension(
                     sourceId.removePrefix("ext:"), track.trackId, track.title, track.artist, track.album, durationMs, track.coverUrl)
                 sourceId == "juicewrld" -> byHand { fromJuiceWrld(track) }
+                sourceId == "session" -> byHand { fromSessionEdit(track) ?: fromSessionTranscript(track) }
                 sourceId == "amll" -> byHand { fromAmll(track.trackId) }
                 sourceId == "lyricsplus" -> byHand { fromLyricsPlus(asked, title, artist, durationMs) }
                 sourceId == "lrcred" -> byHand { fromLrcRed(asked, title, artist, durationMs) }
@@ -323,8 +330,14 @@ object LyricsApi {
             }
         } else null
         // A file of the phone by Juice WRLD: juicewrldapi first, whose lyrics are timed for his unreleased songs.
-        val jw = if (JuiceWrldLyrics.isDefaultFor(track.trackId, track.artist)) asking("juicewrld", track) { fromJuiceWrld(track) } else null
-        val own = jw ?: if (wordSync) wordFirst(track) else fromSpotify(track) ?: lineFallbacks(track)
+        val jwFile = JuiceWrldLyrics.isDefaultFor(track.trackId, track.artist)
+        val sessionLike = jwFile && SessionLyrics.looksLikeSession(track.title, track.durationMs)
+        // A session edit (long, or named so) has its own length: LRCLIB by that exact length when juicewrldapi has no such version.
+        val jw = (if (jwFile) asking("juicewrld", track) { fromJuiceWrld(track) } else null)
+            ?: (if (sessionLike) asking("session", track) { fromSessionEdit(track) } else null)
+        val own = jw ?: (if (wordSync) wordFirst(track) else fromSpotify(track) ?: lineFallbacks(track))
+            // Last resort for an edit: the studio transcript, plain, to be timed by hand ("Sincronizza testo").
+            ?: (if (sessionLike) asking("session-text", track) { fromSessionTranscript(track) } else null)
         val answer = when {
             jw != null -> { ext?.cancel(); null }
             ext == null -> null
@@ -657,6 +670,45 @@ object LyricsApi {
     }
 
     // ── 4. NetEase Cloud Music (line-synced LRC) ──
+    // ── Session edits: LRCLIB by the exact length, then juicewrldapi's studio transcript ──
+
+    /**
+     * LRCLIB's lyrics of [track] as a Juice WRLD session edit: `/get` by title, artist and the exact
+     * length first, then `/search?q=<title> session` (and the bare title) keeping the answer whose
+     * length is within [SessionLyrics.MAX_GAP_SEC] s of the file's. Timed lyrics come before plain ones.
+     */
+    private fun fromSessionEdit(track: Track): Lyrics? {
+        val sec = (track.durationMs / 1000).toInt()
+        if (sec <= 0) return null
+        val title = JuiceWrldLyrics.searchTitle(track.title).takeIf { it.length >= 2 } ?: return null
+        val exact = httpGet(
+            "$LRCLIB/get?track_name=${enc(title)}&artist_name=${enc(SessionLyrics.LRCLIB_ARTIST)}&duration=$sec", provider = "lrclib",
+        )?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?.takeIf { kotlin.math.abs(it.optDouble("duration", -100.0) - sec) <= SessionLyrics.MAX_GAP_SEC }
+        val exactLyrics = exact?.let { parseLrclib(it) }
+        if (exactLyrics?.synced == true) return exactLyrics
+        for (q in listOf("$title session", title)) {
+            val arr = httpGet("$LRCLIB/search?q=${enc(q)}", provider = "lrclib")
+                ?.let { runCatching { JSONArray(it) }.getOrNull() } ?: continue
+            SessionLyrics.pickByDuration(arr, sec)?.let { parseLrclib(it) }?.let { return it }
+        }
+        return exactLyrics
+    }
+
+    /**
+     * juicewrldapi's studio transcript of [track]'s song (`category=recording_session`: the whole
+     * session, unheard verses included) as plain lines without their structural tags.
+     */
+    private fun fromSessionTranscript(track: Track): Lyrics? {
+        val query = JuiceWrldLyrics.searchTitle(track.title).takeIf { it.length >= 2 } ?: return null
+        val items = httpGet(
+            "${JuiceWrldLyrics.BASE}/songs/?category=recording_session&search=${enc(query)}&page_size=50", timeoutMs = 8000, provider = "juicewrld",
+        )?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONArray("results") ?: return null
+        val lines = SessionLyrics.pickTranscript(items, track.title, track.durationMs)?.let(SessionLyrics::cleanLines).orEmpty()
+        if (lines.isEmpty()) return null
+        return Lyrics(lines.map { LyricLine(0L, it) }, synced = false, provider = SessionLyrics.TRANSCRIPT_PROVIDER)
+    }
+
     private fun fromNetEase(title: String, artist: String, durationSec: Int): Lyrics? {
         val search = httpGet("https://music.163.com/api/search/get?s=${enc("$title $artist")}&type=1&limit=6", timeoutMs = 6000, provider = "netease")
             ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null

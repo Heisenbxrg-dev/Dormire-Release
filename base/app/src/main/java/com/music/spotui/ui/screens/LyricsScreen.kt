@@ -516,6 +516,8 @@ fun LyricsScreen(
     val targetLanguage = getLyricTranslateLang(context).ifBlank { Locale.getDefault().language.ifBlank { "en" } }
     var menu by remember { mutableStateOf(false) }
     var sourcesOpen by remember { mutableStateOf(false) }
+    // "Sincronizza testo": the lines are timed by hand while the song plays.
+    var syncOpen by remember { mutableStateOf(false) }
     // Lines picked to share: a long press on a line, or "Share lyrics" in the menu, starts it.
     val selecting by vm.selecting.collectAsState()
     val picked by vm.picked.collectAsState()
@@ -563,6 +565,17 @@ fun LyricsScreen(
                 Text(title, color = palette.highlight, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(artist, color = palette.highlight.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            // Plain lyrics (no timing yet): the way to time them is one tap away.
+            if (lyrics != null && !lyrics.synced) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.height(48.dp).clickable(
+                        interactionSource = remember { MutableInteractionSource() }, indication = null,
+                    ) { syncOpen = true }.padding(horizontal = 8.dp),
+                ) {
+                    Text("SYNC", color = palette.highlight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             meaning?.takeIf { !it.about.isNullOrBlank() }?.let { m ->
                 Box(
                     contentAlignment = Alignment.Center,
@@ -597,11 +610,24 @@ fun LyricsScreen(
                     onRomanize = { LyricsRomanizationPref.set(context, !LyricsRomanizationPref.on) },
                     canPickSource = state !is LyricsViewModel.State.Loading,
                     onPickSource = { sourcesOpen = true },
+                    canSync = lyrics != null,
+                    onSync = { syncOpen = true },
                 )
             }
         }
 
         if (sourcesOpen) com.music.spotui.ui.components.LyricsSourceSheet(onDismiss = { sourcesOpen = false }, vm = vm)
+
+        if (syncOpen) {
+            val syncTrack = remember { SongPlayer.currentLyricsTrack() }
+            val syncLines = remember { lyrics?.lines?.map { it.text }.orEmpty() }
+            if (syncTrack == null) LaunchedEffect(Unit) { syncOpen = false }
+            else com.music.spotui.ui.components.TapSyncDialog(
+                syncTrack, syncLines,
+                onClose = { syncOpen = false },
+                onSaved = { syncOpen = false; vm.load(syncTrack, force = true) },
+            )
+        }
 
         when (state) {
             is LyricsViewModel.State.Loading ->
@@ -740,6 +766,8 @@ private fun LyricsMenu(
     onRomanize: () -> Unit,
     canPickSource: Boolean,
     onPickSource: () -> Unit,
+    canSync: Boolean = false,
+    onSync: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var extra by remember { mutableStateOf(isLyricsExtraSources(context)) }
@@ -772,6 +800,11 @@ private fun LyricsMenu(
             text = { Text(stringResource(R.string.lyrics_romanization)) },
             trailingIcon = { if (romanizing) Icon(Icons.Default.Check, contentDescription = null) },
             onClick = { onDismiss(); onRomanize() },
+        )
+        // Time the lines by hand while the song plays (session edits, or lyrics that are out of sync).
+        if (canSync) DropdownMenuItem(
+            text = { Text("Sincronizza testo") },
+            onClick = { onDismiss(); onSync() },
         )
         // Pick lines of the song and send them as text.
         if (canShare) DropdownMenuItem(
