@@ -518,6 +518,8 @@ fun LyricsScreen(
     var sourcesOpen by remember { mutableStateOf(false) }
     // "Sincronizza testo": the lines are timed by hand while the song plays.
     var syncOpen by remember { mutableStateOf(false) }
+    // "Incolla LRC e pubblica": a session's lyrics with their timestamps, written or pasted, kept and published on LRCLIB.
+    var importOpen by remember { mutableStateOf(false) }
     // Lines picked to share: a long press on a line, or "Share lyrics" in the menu, starts it.
     val selecting by vm.selecting.collectAsState()
     val picked by vm.picked.collectAsState()
@@ -612,11 +614,21 @@ fun LyricsScreen(
                     onPickSource = { sourcesOpen = true },
                     canSync = lyrics != null,
                     onSync = { syncOpen = true },
+                    onImport = { importOpen = true },
                 )
             }
         }
 
         if (sourcesOpen) com.music.spotui.ui.components.LyricsSourceSheet(onDismiss = { sourcesOpen = false }, vm = vm)
+
+        if (importOpen) {
+            val importTrack = remember { SongPlayer.currentLyricsTrack() }
+            com.music.spotui.ui.components.LrcImportDialog(
+                importTrack,
+                onClose = { importOpen = false },
+                onSaved = { importOpen = false; importTrack?.let { vm.load(it, force = true) } },
+            )
+        }
 
         if (syncOpen) {
             val syncTrack = remember { SongPlayer.currentLyricsTrack() }
@@ -768,6 +780,7 @@ private fun LyricsMenu(
     onPickSource: () -> Unit,
     canSync: Boolean = false,
     onSync: () -> Unit = {},
+    onImport: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var extra by remember { mutableStateOf(isLyricsExtraSources(context)) }
@@ -805,6 +818,11 @@ private fun LyricsMenu(
         if (canSync) DropdownMenuItem(
             text = { Text("Sincronizza testo") },
             onClick = { onDismiss(); onSync() },
+        )
+        // A session's lyrics with their timestamps, written or pasted: kept and published on LRCLIB.
+        DropdownMenuItem(
+            text = { Text("Incolla LRC e pubblica") },
+            onClick = { onDismiss(); onImport() },
         )
         // Pick lines of the song and send them as text.
         if (canShare) DropdownMenuItem(

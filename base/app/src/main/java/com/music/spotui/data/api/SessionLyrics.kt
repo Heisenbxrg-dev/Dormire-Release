@@ -54,6 +54,23 @@ object SessionLyrics {
     fun looksLikeSession(title: String, durationMs: Long): Boolean =
         durationMs >= LONG_EDIT_MS || sessionWord.containsMatchIn(title)
 
+    /** "15:02" (or "1:15:02", or plain seconds "902") in ms; 0 when [s] is not a length. */
+    fun parseDuration(s: String): Long {
+        val parts = s.trim().split(':')
+        if (parts.isEmpty() || parts.size > 3 || parts.any { it.isEmpty() || !it.all(Char::isDigit) }) return 0L
+        return parts.map { it.toLong() }.fold(0L) { acc, n -> acc * 60 + n } * 1000
+    }
+
+    /**
+     * Text pasted by the user ("[01:23.45] line", one or several stamps a line) as a clean LRC and its plain
+     * text; null when it holds no timed line.
+     */
+    fun normalize(text: String): Pair<String, String>? {
+        val lines = LyricsApi.parseLrc(text.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n'))
+        if (lines.isEmpty()) return null
+        return buildLrc(lines.map { it.text }, lines.map { it.timeMs }) to lines.joinToString("\n") { it.text }
+    }
+
     // ── Transcript → clean lines ──
 
     private val structural = Regex("""\[[^\]]*]""")

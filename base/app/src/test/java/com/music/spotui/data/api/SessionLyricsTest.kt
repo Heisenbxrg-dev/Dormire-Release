@@ -73,4 +73,14 @@ class SessionLyricsTest {
         assertFalse(a.key == b.key)
         assertEquals("bandit|juice wrld", short.key)
     }
+
+    @Test fun pastedLrcIsCleanedAndAdurationIsRead() {
+        assertEquals(902_000L, SessionLyrics.parseDuration("15:02"))
+        assertEquals(4_322_000L, SessionLyrics.parseDuration("1:12:02"))
+        assertEquals(0L, SessionLyrics.parseDuration("abc"))
+        val (lrc, plain) = SessionLyrics.normalize("[00:05.5] b\r\n[00:01.00][00:30.00] a\nno stamp")!!
+        assertEquals("[00:01.00] a\n[00:05.50] b\n[00:30.00] a", lrc)
+        assertEquals("a\nb\na", plain)
+        assertNull(SessionLyrics.normalize("just text"))
+    }
 }
