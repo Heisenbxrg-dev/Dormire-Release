@@ -335,9 +335,13 @@ object LyricsApi {
         // A session edit (long, or named so) has its own length: LRCLIB by that exact length when juicewrldapi has no such version.
         val jw = (if (jwFile) asking("juicewrld", track) { fromJuiceWrld(track) } else null)
             ?: (if (sessionLike) asking("session", track) { fromSessionEdit(track) } else null)
-        val own = jw ?: (if (wordSync) wordFirst(track) else fromSpotify(track) ?: lineFallbacks(track))
+        // Still a file of the phone by him, and juicewrldapi has nothing: LRCLIB is the second default there
+        // (timed lyrics win at once; a plain text waits for the other sources to have their say first).
+        val jwLrclib = if (jwFile && jw == null) fromLrclibForFile(track) else null
+        val own = jw ?: jwLrclib?.takeIf { it.synced } ?: (if (wordSync) wordFirst(track) else fromSpotify(track) ?: lineFallbacks(track))
             // Last resort for an edit: the studio transcript, plain, to be timed by hand ("Sincronizza testo").
             ?: (if (sessionLike) asking("session-text", track) { fromSessionTranscript(track) } else null)
+            ?: jwLrclib
         val answer = when {
             jw != null -> { ext?.cancel(); null }
             ext == null -> null
@@ -658,6 +662,21 @@ object LyricsApi {
             provider = sp.provider ?: "Spotify",
             colors = if (bg != null && text != null && hi != null) LyricsColors(bg, text, hi) else null,
         )
+    }
+
+    /**
+     * LRCLIB's lyrics of a file of the phone by Juice WRLD (the title cleaned of "Juice WRLD - " and of
+     * its asides, the same way juicewrldapi is asked): the exact lookup, then the search by artist, then by title.
+     * Not wrapped in [asking]: a miss here must not mark LRCLIB as missing for the general chain.
+     */
+    private suspend fun fromLrclibForFile(track: Track): Lyrics? = coroutineScope {
+        val title = JuiceWrldLyrics.searchTitle(track.title).takeIf { it.length >= 2 } ?: return@coroutineScope null
+        val artist = track.artist.substringBefore(",").trim()
+        val durationSec = (track.durationMs / 1000).toInt()
+        val exact = async { lrclibGet(title, artist, track.album, durationSec) }
+        val fuzzy = async { lrclibSearch("$LRCLIB/search?track_name=${enc(title)}&artist_name=${enc(artist)}", title, artist, durationSec) }
+        exact.await() ?: fuzzy.await()
+            ?: lrclibSearch("$LRCLIB/search?track_name=${enc(title)}", title, artist, durationSec)
     }
 
     // ── juicewrldapi: Juice WRLD's songs, unreleased ones too, timed by line (an LRC) ──
