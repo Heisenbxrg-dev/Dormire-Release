@@ -1185,8 +1185,9 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
         }
         // "Recommended songs", as under an own playlist in the official apps (an empty one too).
         if (p.type == "playlist" && vm.editableContext.value && find.isBlank() && !p.isBlend) recommendedItems(vm, p, ctx, currentSongId)
-        // Phone files added to this Spotify playlist on this phone (Spotify can't hold them).
-        if (p.type == "playlist") {
+        // Phone files are no longer mixed into Spotify playlists: they live in the Local Files section of Home.
+        // (Files added here by earlier versions stay stored, only no longer shown.)
+        if (SHOW_LOCAL_IN_SPOTIFY_PLAYLISTS && p.type == "playlist") {
             val playlistId = p.uri.substringAfterLast(":")
             val additions = com.music.spotui.data.local.LocalPlaylists.additions[playlistId].orEmpty()
             if (additions.isNotEmpty()) {
@@ -1786,3 +1787,6 @@ private fun SimilarAlbums(navController: NavController, firstTrackId: String, al
         }
     }
 }
+
+/** Phone files shown under a Spotify playlist: off, the phone's files have their own section. */
+private const val SHOW_LOCAL_IN_SPOTIFY_PLAYLISTS = false

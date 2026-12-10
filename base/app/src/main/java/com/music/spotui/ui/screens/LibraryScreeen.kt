@@ -320,7 +320,7 @@ fun LibraryScreen(navController: NavController) {
                 val radioOn = com.music.spotui.radio.RadioFeaturePref.on
                 val radioName = stringResource(R.string.live_radio_title)
                 val rootPinned = ((entries as? Response.Success)?.data ?: emptyList())
-                    .indexOfFirst { it.spotifyId == Api.HomeCache.LIKED_SONGS_ID } + (if (com.music.spotui.data.preferences.LocalFilesPref.shown) 2 else 1) + (if (hasDownloads) 1 else 0) + (if (radioOn) 1 else 0)
+                    .indexOfFirst { it.spotifyId == Api.HomeCache.LIKED_SONGS_ID } + 1 + (if (hasDownloads) 1 else 0) + (if (radioOn) 1 else 0)
                 val allEntries = ((entries as? Response.Success)?.data ?: emptyList()).map {
                     if (it.spotifyId == Api.HomeCache.LIKED_SONGS_ID) it.copy(name = likedName, subtitle = "") else it
                 }.let { list ->
@@ -346,8 +346,9 @@ fun LibraryScreen(navController: NavController) {
                             subtitle = localSubtitle, coverUri = "", isPlaylist = true,
                         )
                     }
-                    list.take(at) + (if (com.music.spotui.data.preferences.LocalFilesPref.shown) listOf(local) else emptyList()) + (if (radioOn) listOf(radio) else emptyList()) +
-                        (if (hasDownloads) listOf(downloads) else emptyList()) + localLists + list.drop(at)
+                    // Local Files and the phone's playlists are no longer here: they have their own section in Home.
+                    list.take(at) + (if (radioOn) listOf(radio) else emptyList()) +
+                        (if (hasDownloads) listOf(downloads) else emptyList()) + list.drop(at)
                 }.let { list ->
                     LibraryOrder.version
                     LibraryOrder.arrange(list, LibraryOrder.sort, LibraryOrder.custom(LibraryOrder.ROOT), rootPinned)

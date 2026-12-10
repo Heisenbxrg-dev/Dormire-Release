@@ -496,6 +496,11 @@ fun LocalPlaylistScreen(navController: NavController, id: String) {
             item {
                 Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
+                    Icon(painterResource(R.drawable.ic_player_shuffle), stringResource(R.string.play_mode_item_shuffle_title), tint = AppText,
+                        modifier = Modifier.size(28.dp).pressable {
+                            LocalPlayer.play(playlist.items.map { it.toTrack() }, playlist.items.indices.random(), shuffle = true, context = playlist.name)
+                        })
+                    Spacer(Modifier.width(20.dp))
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.size(52.dp).pressable(0.92f) {
@@ -520,11 +525,7 @@ fun LocalPlaylistScreen(navController: NavController, id: String) {
 @Composable
 fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var spotifyLists by remember { mutableStateOf(com.music.spotui.data.api.EditablePlaylists.cachedWithCovers()) }
     var creating by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        spotifyLists = com.music.spotui.data.api.EditablePlaylists.loadWithCovers()
-    }
     fun added(name: String) {
         Toast.makeText(context, context.getString(R.string.local_added_to, name), Toast.LENGTH_SHORT).show()
         onDismiss()
@@ -543,8 +544,7 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
             item {
                 Text(stringResource(R.string.context_menu_add_to_playlist), color = AppText, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(20.dp, 4.dp, 20.dp, 4.dp))
-                Text(stringResource(R.string.local_add_note), color = AppMuted, fontSize = 12.sp,
-                    modifier = Modifier.padding(20.dp, 0.dp, 20.dp, 8.dp))
+                Spacer(Modifier.height(8.dp))
                 SheetRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist_new_playlist_button_text),
                     stringResource(R.string.local_playlist_subtitle)) { creating = true }
             }
@@ -553,14 +553,7 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
                     LocalPlaylists.add(p.id, track); added(p.name)
                 }
             }
-            when (val lists = spotifyLists) {
-                null -> item { Text(stringResource(R.string.loading_playlists), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp)) }
-                else -> items(lists, key = { "s:" + it.id }) { p ->
-                    PickRow(name = p.name, detail = stringResource(R.string.local_added_section), cover = p.imageUrl) {
-                        LocalPlaylists.addToSpotify(p.id, track); added(p.name)
-                    }
-                }
-            }
+            // Spotify playlists are no longer offered: phone files only go to playlists of the phone.
             item { Spacer(Modifier.height(12.dp)) }
         }
     }

@@ -211,6 +211,10 @@ fun HomeFeedContent(navController: NavController, feed: HomeFeedModel, facet: St
                 HomeShortcutGrid(navController, tiles)
             }
         }
+        // The phone's own music has its section, apart from Spotify's (hidden by the Local Files setting).
+        if (facet.isBlank() && com.music.spotui.data.preferences.LocalFilesPref.shown) item(key = "local-files-card") {
+            LocalFilesHomeCard(navController)
+        }
         items(carousels.size, key = { carouselKeys[it] }) { i ->
             HomeFeedSection(navController, carousels[i])
         }
@@ -649,3 +653,24 @@ private fun ProfileSheet(onOpen: (route: String) -> Unit = {}, onDismiss: () -> 
 }
 
 
+
+/** "Local Files": the phone's own songs, in a section of their own (list, search, sort, play, shuffle, playlists). */
+@Composable
+private fun LocalFilesHomeCard(navController: NavController) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(8.dp)).background(tone(0xFF2A2A2A))
+            .clickable { navController.navigate(Routes.LocalFiles.route) }
+            .padding(10.dp),
+    ) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(R.drawable.local_files_cover), null,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)),
+        )
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(stringResource(R.string.local_files_title), color = AppText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.local_home_card_subtitle), color = AppMuted, fontSize = 12.sp)
+        }
+    }
+}

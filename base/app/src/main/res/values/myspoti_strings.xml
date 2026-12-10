@@ -893,4 +893,12 @@
     <string name="lyrics_custom_save">Save</string>
     <string name="lyrics_custom_remove">Remove</string>
     <string name="lyrics_custom_unreadable">No lyrics found in that text or file</string>
+    <string name="local_sort_default">Default</string>
+    <string name="local_sort_title">Title</string>
+    <string name="local_sort_artist">Artist</string>
+    <string name="local_sort_album">Album</string>
+    <string name="local_sort_duration">Length</string>
+    <string name="local_playlists_section">Playlists</string>
+    <string name="local_playlist_create">New</string>
+    <string name="local_home_card_subtitle">The songs on this phone</string>
 </resources>

@@ -15,6 +15,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
 import com.music.spotui.data.local.LocalMusic
+import com.music.spotui.data.local.LocalPlaylists
 import com.music.spotui.data.local.LocalTrack
 import com.music.spotui.di.LocalPlayer
 import com.music.spotui.di.SongPlayer
@@ -79,16 +82,26 @@ fun LocalFilesScreen(navController: NavController) {
     var askedOnce by remember { mutableStateOf(false) }
     var tracks by remember { mutableStateOf<List<LocalTrack>?>(null) }
     var find by remember { mutableStateOf("") }
+    var sortBy by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(LocalSort.DEFAULT.name) }
+    var descending by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var newPlaylist by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok; askedOnce = true
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { granted = LocalMusic.hasPermission(context) }
     LaunchedEffect(granted) { if (granted) tracks = LocalMusic.tracks(context, refresh = true) }
 
+    // The list as sorted: what plays, shuffles and filters below follows this order.
+    val ordered = remember(tracks, sortBy, descending) { LocalSort.apply(tracks.orEmpty(), LocalSort.valueOf(sortBy), descending) }
     val np by SongPlayer.nowPlaying
     val playingLocal = LocalPlayer.active.value
     var adding by remember { mutableStateOf<LocalTrack?>(null) }
     adding?.let { t -> AddLocalToPlaylistSheet(t, onDismiss = { adding = null }) }
+    if (newPlaylist) NameDialog(stringResource(R.string.local_playlist_new), context.getString(R.string.my_playlist),
+        stringResource(R.string.create_playlist_create_button), onDismiss = { newPlaylist = false }) { name ->
+        newPlaylist = false
+        LocalPlaylists.create(name)
+    }
     var choosingFolders by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     if (choosingFolders) LocalFoldersSheet(
@@ -134,7 +147,7 @@ fun LocalFilesScreen(navController: NavController) {
                             ) { Text(stringResource(R.string.local_folders_button), color = AppText, fontSize = 13.sp) }
                             Spacer(Modifier.weight(1f))
                             Icon(painterResource(R.drawable.ic_player_shuffle), stringResource(R.string.play_mode_item_shuffle_title), tint = AppText,
-                                modifier = Modifier.size(28.dp).pressable { tracks?.let { if (it.isNotEmpty()) LocalPlayer.play(it, it.indices.random(), shuffle = true) } })
+                                modifier = Modifier.size(28.dp).pressable { ordered.let { if (it.isNotEmpty()) LocalPlayer.play(it, it.indices.random(), shuffle = true) } })
                             Spacer(Modifier.width(20.dp))
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -143,7 +156,7 @@ fun LocalFilesScreen(navController: NavController) {
                                         when {
                                             playingLocal && SongPlayer.isPlaying() -> SongPlayer.pause()
                                             playingLocal -> SongPlayer.play()
-                                            else -> tracks?.let { LocalPlayer.play(it, 0) }
+                                            else -> if (ordered.isNotEmpty()) LocalPlayer.play(ordered, 0)
                                         }
                                     }
                                     .clip(CircleShape).background(com.music.spotui.ui.theme.AppAccent),
@@ -154,11 +167,19 @@ fun LocalFilesScreen(navController: NavController) {
                         }
                     }
                 }
+                if (find.isBlank()) item(key = "playlists") {
+                    LocalPlaylistsStrip(navController) { newPlaylist = true }
+                }
                 item(key = "find") {
                     com.music.spotui.ui.components.FindInListField(find, { find = it }, stringResource(R.string.local_files_find_hint),
                         Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
-                val shown = tracks.orEmpty().filter { com.music.spotui.ui.components.matchesFind(find, it.title, it.artist, it.album) }
+                item(key = "sort") {
+                    LocalSortRow(LocalSort.valueOf(sortBy), descending) { s ->
+                        if (s.name == sortBy) descending = !descending else { sortBy = s.name; descending = false }
+                    }
+                }
+                val shown = ordered.filter { com.music.spotui.ui.components.matchesFind(find, it.title, it.artist, it.album) }
                 if (shown.isEmpty() && find.isNotBlank()) item(key = "find-empty") {
                     com.music.spotui.ui.components.FindInListEmpty(stringResource(R.string.assisted_curation_search_empty_view_no_result_title, find.trim()))
                 }
@@ -167,7 +188,7 @@ fun LocalFilesScreen(navController: NavController) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         // The whole folder plays from this song, even when the list is filtered.
-                        modifier = Modifier.fillMaxWidth().pressable(0.97f) { tracks?.let { all -> LocalPlayer.play(all, all.indexOf(t).coerceAtLeast(0)) } }
+                        modifier = Modifier.fillMaxWidth().pressable(0.97f) { LocalPlayer.play(ordered, ordered.indexOf(t).coerceAtLeast(0)) }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         GlideImage(
@@ -257,6 +278,80 @@ internal fun LocalFoldersSheet(onChanged: () -> Unit, onDismiss: () -> Unit) {
                             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = AppAccent),
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+
+/** How the Local Files list is ordered (the first, as the phone's media library gives it). */
+internal enum class LocalSort(val label: Int) {
+    DEFAULT(R.string.local_sort_default), TITLE(R.string.local_sort_title), ARTIST(R.string.local_sort_artist),
+    ALBUM(R.string.local_sort_album), DURATION(R.string.local_sort_duration);
+
+    companion object {
+        fun apply(list: List<LocalTrack>, sort: LocalSort, descending: Boolean): List<LocalTrack> {
+            val base = when (sort) {
+                DEFAULT -> list
+                TITLE -> list.sortedWith(compareBy({ it.title.lowercase() }, { it.artist.lowercase() }))
+                ARTIST -> list.sortedWith(compareBy({ it.artist.lowercase() }, { it.album.lowercase() }, { it.trackNo }, { it.title.lowercase() }))
+                ALBUM -> list.sortedWith(compareBy({ it.album.lowercase() }, { it.trackNo }, { it.title.lowercase() }))
+                DURATION -> list.sortedBy { it.durationMs }
+            }
+            return if (descending) base.reversed() else base
+        }
+    }
+}
+
+/** The sort choices; the chosen one again turns the order around. */
+@Composable
+private fun LocalSortRow(chosen: LocalSort, descending: Boolean, onPick: (LocalSort) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        LocalSort.values().forEach { s ->
+            val on = s == chosen
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (on) AppAccent else tone(0xFF2A2A2A))
+                    .clickable { onPick(s) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text(stringResource(s.label) + if (on && (s != LocalSort.DEFAULT || descending)) (if (descending) " \u2193" else " \u2191") else "",
+                    color = if (on) Color.Black else AppText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** The phone's own playlists, above the list, with a button to make a new one. */
+@Composable
+private fun LocalPlaylistsStrip(navController: NavController, onNew: () -> Unit) {
+    val lists = LocalPlaylists.list()
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.local_playlists_section), color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(tone(0xFF2A2A2A)).clickable(onClick = onNew)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) { Text("+ " + stringResource(R.string.local_playlist_create), color = AppText, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        }
+        lists.forEach { p ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable { navController.navigate(com.music.spotui.ui.navigation.localPlaylistRoute(p.id)) }
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Image(painterResource(R.drawable.local_files_cover), null, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(4.dp)))
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(p.name, color = AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(pluralStringResource(R.plurals.add_to_playlist_subtitle_songs_count, p.items.size, p.items.size.toString()),
+                        color = AppMuted, fontSize = 12.sp)
                 }
             }
         }

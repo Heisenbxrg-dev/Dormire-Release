@@ -827,4 +827,12 @@
     <string name="lyrics_custom_save">Salva</string>
     <string name="lyrics_custom_remove">Rimuovi</string>
     <string name="lyrics_custom_unreadable">Nessun testo trovato in quel testo o file</string>
+    <string name="local_sort_default">Predefinito</string>
+    <string name="local_sort_title">Titolo</string>
+    <string name="local_sort_artist">Artista</string>
+    <string name="local_sort_album">Album</string>
+    <string name="local_sort_duration">Durata</string>
+    <string name="local_playlists_section">Playlist</string>
+    <string name="local_playlist_create">Nuova</string>
+    <string name="local_home_card_subtitle">I brani sul tuo telefono</string>
 </resources>
