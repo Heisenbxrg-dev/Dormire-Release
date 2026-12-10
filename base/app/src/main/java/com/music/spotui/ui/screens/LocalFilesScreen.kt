@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +86,8 @@ fun LocalFilesScreen(navController: NavController) {
     var sortBy by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(LocalSort.DEFAULT.name) }
     var descending by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var newPlaylist by remember { mutableStateOf(false) }
+    val zipShare = com.music.spotui.ui.components.rememberZipShare()
+    com.music.spotui.ui.components.ZipShareDialog(zipShare)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok; askedOnce = true
     }
@@ -146,6 +149,11 @@ fun LocalFilesScreen(navController: NavController) {
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF7F7F7F)),
                             ) { Text(stringResource(R.string.local_folders_button), color = AppText, fontSize = 13.sp) }
                             Spacer(Modifier.weight(1f))
+                            Icon(Icons.Outlined.Share, stringResource(R.string.local_share_zip), tint = AppText,
+                                modifier = Modifier.size(26.dp).pressable {
+                                    tracks?.let { zipShare.start(context.getString(R.string.local_files_title), it, numbered = false, keepFolders = true) }
+                                })
+                            Spacer(Modifier.width(20.dp))
                             Icon(painterResource(R.drawable.ic_player_shuffle), stringResource(R.string.play_mode_item_shuffle_title), tint = AppText,
                                 modifier = Modifier.size(28.dp).pressable { ordered.let { if (it.isNotEmpty()) LocalPlayer.play(it, it.indices.random(), shuffle = true) } })
                             Spacer(Modifier.width(20.dp))

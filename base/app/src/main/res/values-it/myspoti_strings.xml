@@ -835,4 +835,7 @@
     <string name="local_playlists_section">Playlist</string>
     <string name="local_playlist_create">Nuova</string>
     <string name="local_home_card_subtitle">I brani sul tuo telefono</string>
+    <string name="local_share_zip">Condividi come ZIP</string>
+    <string name="local_zip_progress">Preparo %1$d di %2$d brani</string>
+    <string name="local_zip_failed">Impossibile creare lo ZIP: controlla lo spazio libero</string>
 </resources>

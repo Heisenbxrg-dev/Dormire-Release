@@ -470,6 +470,8 @@ fun LocalPlaylistScreen(navController: NavController, id: String) {
     val playlist = LocalPlaylists.playlists[id]
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    val zipShare = com.music.spotui.ui.components.rememberZipShare()
+    com.music.spotui.ui.components.ZipShareDialog(zipShare)
     if (playlist == null) {
         LaunchedEffect(Unit) { navController.navigateUp() }
         return
@@ -496,6 +498,11 @@ fun LocalPlaylistScreen(navController: NavController, id: String) {
             item {
                 Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
+                    Icon(Icons.Outlined.Share, stringResource(R.string.local_share_zip), tint = AppText,
+                        modifier = Modifier.size(26.dp).pressable {
+                            zipShare.start(playlist.name, playlist.items.map { it.toTrack() }, numbered = true, keepFolders = false)
+                        })
+                    Spacer(Modifier.width(20.dp))
                     Icon(painterResource(R.drawable.ic_player_shuffle), stringResource(R.string.play_mode_item_shuffle_title), tint = AppText,
                         modifier = Modifier.size(28.dp).pressable {
                             LocalPlayer.play(playlist.items.map { it.toTrack() }, playlist.items.indices.random(), shuffle = true, context = playlist.name)

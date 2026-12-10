@@ -901,4 +901,7 @@
     <string name="local_playlists_section">Playlists</string>
     <string name="local_playlist_create">New</string>
     <string name="local_home_card_subtitle">The songs on this phone</string>
+    <string name="local_share_zip">Share as ZIP</string>
+    <string name="local_zip_progress">Preparing %1$d of %2$d songs</string>
+    <string name="local_zip_failed">Could not make the ZIP (is there enough free space?)</string>
 </resources>
