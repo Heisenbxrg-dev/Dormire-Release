@@ -1,0 +1,143 @@
+name: Build Android + PC
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # Calcola la versione una sola volta, uguale per Android e PC.
+  version:
+    runs-on: ubuntu-latest
+    env:
+      KS_B64: ${{ secrets.MYSPOTI_STABLE_KEYSTORE_BASE64 }}
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "version=2.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=2.0.${{ github.run_number }}-beta" >> "$GITHUB_OUTPUT"
+          fi
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: base
+    env:
+      KS_B64: ${{ secrets.MYSPOTI_STABLE_KEYSTORE_BASE64 }}
+      VERSION: ${{ needs.version.outputs.version }}
+      REPO: ${{ vars.UPDATE_REPO || github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Keystore
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "MYSPOTI_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "MYSPOTI_KEYSTORE_PASSWORD=${{ secrets.MYSPOTI_STABLE_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "MYSPOTI_KEY_ALIAS=${{ secrets.MYSPOTI_STABLE_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "MYSPOTI_KEY_PASSWORD=${{ secrets.MYSPOTI_STABLE_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Release APK
+        run: ./gradlew assembleRelease :app:collectApks -PappVersionName="$VERSION" -PappVersionCode="$((1000 + GITHUB_RUN_NUMBER))" -PupdateRepo="$REPO"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dormire-apk
+          path: base/app/build/release-apks/*.apk
+          retention-days: 14
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    # Se il desktop non compila, l'APK esce lo stesso.
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: base
+    steps:
+      - uses: actions/checkout@v4
+
+      # Il modulo :desktop usa jvmToolchain(17); Gradle gira con 21.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      # configureondemand: configura solo :desktop e i moduli da cui dipende,
+      # senza toccare i moduli Android.
+      - name: Installer MSI + EXE
+        run: ./gradlew :desktop:packageMsi :desktop:packageExe -Pdesktop -Dorg.gradle.configureondemand=true
+
+      - name: Versione portatile (zip, senza installazione)
+        run: |
+          ./gradlew :desktop:createDistributable -Pdesktop -Dorg.gradle.configureondemand=true
+          mkdir -p desktop/build/out
+          powershell -NoProfile -Command "Compress-Archive -Path 'desktop/build/compose/binaries/main/app/Dormire' -DestinationPath 'desktop/build/out/Dormire-portable.zip' -Force"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dormire-windows
+          path: |
+            base/desktop/build/compose/binaries/main/msi/*.msi
+            base/desktop/build/compose/binaries/main/exe/*.exe
+            base/desktop/build/out/Dormire-portable.zip
+          retention-days: 14
+
+  # Una sola release con APK + file PC.
+  release:
+    needs: [version, android, windows]
+    if: ${{ !cancelled() && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      REPO: ${{ vars.UPDATE_REPO || github.repository }}
+      GH_TOKEN: ${{ secrets.UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dormire-*
+          path: out
+          merge-multiple: true
+
+      - name: Publish release
+        run: |
+          PRE=""
+          case "$VERSION" in *-beta*) PRE="--prerelease" ;; esac
+          find out -type f | sort
+          gh release create "v$VERSION" out/* --repo "$REPO" --title "Dormire $VERSION" --notes "Dormire $VERSION (Android + Windows)" $PRE
