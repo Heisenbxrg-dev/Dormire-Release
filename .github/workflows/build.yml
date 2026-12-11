@@ -135,9 +135,10 @@ jobs:
           path: out
           merge-multiple: true
 
-      - name: Publish release
+       - name: Publish release
         run: |
           PRE=""
           case "$VERSION" in *-beta*) PRE="--prerelease" ;; esac
           find out -type f | sort
-          gh release create "v$VERSION" out/* --repo "$REPO" --title "Dormire $VERSION" --notes "Dormire $VERSION (Android + Windows)" $PRE
+          gh release delete "v$VERSION" --repo "$REPO" --cleanup-tag --yes || true
+          gh release create "v$VERSION" $(find out -type f) --repo "$REPO" --title "Dormire $VERSION" --notes "Dormire $VERSION (Android + Windows)" $PRE
