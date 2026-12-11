@@ -41,3 +41,5 @@ include(":engine")
 include(":engine-android")
 include(":wear")
 include(":pass")
+// Dormire for Windows/Linux (Compose Desktop): only with -Pdesktop, so the phone build is untouched.
+if (providers.gradleProperty("desktop").isPresent) include(":desktop")
