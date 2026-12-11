@@ -135,7 +135,7 @@ jobs:
           path: out
           merge-multiple: true
 
-       - name: Publish release
+      - name: Publish release
         run: |
           PRE=""
           case "$VERSION" in *-beta*) PRE="--prerelease" ;; esac
