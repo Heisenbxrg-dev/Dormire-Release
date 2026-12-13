@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -211,7 +212,7 @@ fun LocalFilesScreen(navController: NavController) {
                             if (t.artist.isNotBlank()) Text(t.artist, color = AppMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Box {
-                            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.context_menu_add_to_queue), tint = AppText,
+                            Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.context_menu_add_to_queue), tint = AppText,
                                 modifier = Modifier.size(24.dp).pressable(0.92f) { queuing = t })
                             androidx.compose.material3.DropdownMenu(expanded = queuing?.id == t.id, onDismissRequest = { queuing = null }) {
                                 androidx.compose.material3.DropdownMenuItem(
