@@ -447,6 +447,23 @@ private fun LocalItemRow(item: LocalItem, current: Boolean, onClick: () -> Unit)
             Text(item.title, color = if (current) Green else AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item.artist.isNotBlank()) Text(item.artist, color = AppMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // "Play next" / "Add to queue": the file joins the local player's queue.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        var queueMenu by remember { mutableStateOf(false) }
+        Box {
+            Icon(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(R.string.context_menu_add_to_queue), tint = AppText,
+                modifier = Modifier.size(24.dp).pressable(0.92f) { queueMenu = true })
+            androidx.compose.material3.DropdownMenu(expanded = queueMenu, onDismissRequest = { queueMenu = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.context_menu_play_next)) },
+                    onClick = { queueMenu = false; com.music.spotui.ui.components.SongQueue.addLocal(context, item.toTrack(), next = true) },
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.context_menu_add_to_queue)) },
+                    onClick = { queueMenu = false; com.music.spotui.ui.components.SongQueue.addLocal(context, item.toTrack(), next = false) },
+                )
+            }
+        }
     }
 }
 
