@@ -19,10 +19,13 @@ jobs:
     steps:
       - id: v
         run: |
+          # Offset: se il contatore dei run riparte da zero (repo o workflow ricreato) la versione
+          # resta comunque sopra quelle gia' installate.
+          N=$(( ${{ github.run_number }} + 100 ))
           if [ -n "$KS_B64" ]; then
-            echo "version=2.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+            echo "version=2.0.$N" >> "$GITHUB_OUTPUT"
           else
-            echo "version=2.0.${{ github.run_number }}-beta" >> "$GITHUB_OUTPUT"
+            echo "version=2.0.$N-beta" >> "$GITHUB_OUTPUT"
           fi
 
   android:
@@ -65,7 +68,7 @@ jobs:
           fi
 
       - name: Build Release APK
-        run: ./gradlew assembleRelease :app:collectApks -PappVersionName="$VERSION" -PappVersionCode="$((1000 + GITHUB_RUN_NUMBER))" -PupdateRepo="$REPO"
+        run: ./gradlew assembleRelease :app:collectApks -PappVersionName="$VERSION" -PappVersionCode="$((1000 + 100 + GITHUB_RUN_NUMBER))" -PupdateRepo="$REPO"
 
       - uses: actions/upload-artifact@v4
         with:
