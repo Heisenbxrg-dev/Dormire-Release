@@ -99,6 +99,8 @@ fun LocalFilesScreen(navController: NavController) {
     val np by SongPlayer.nowPlaying
     val playingLocal = LocalPlayer.active.value
     var adding by remember { mutableStateOf<LocalTrack?>(null) }
+    // The song whose "play next / add to queue" menu is open.
+    var queuing by remember { mutableStateOf<LocalTrack?>(null) }
     adding?.let { t -> AddLocalToPlaylistSheet(t, onDismiss = { adding = null }) }
     if (newPlaylist) NameDialog(stringResource(R.string.local_playlist_new), context.getString(R.string.my_playlist),
         stringResource(R.string.create_playlist_create_button), onDismiss = { newPlaylist = false }) { name ->
@@ -208,6 +210,21 @@ fun LocalFilesScreen(navController: NavController) {
                             Text(t.title, color = if (current) com.music.spotui.ui.theme.AppAccent else AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (t.artist.isNotBlank()) Text(t.artist, color = AppMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        Box {
+                            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.context_menu_add_to_queue), tint = AppText,
+                                modifier = Modifier.size(24.dp).pressable(0.92f) { queuing = t })
+                            androidx.compose.material3.DropdownMenu(expanded = queuing?.id == t.id, onDismissRequest = { queuing = null }) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.context_menu_play_next)) },
+                                    onClick = { queuing = null; com.music.spotui.ui.components.SongQueue.addLocal(context, t, next = true) },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.context_menu_add_to_queue)) },
+                                    onClick = { queuing = null; com.music.spotui.ui.components.SongQueue.addLocal(context, t, next = false) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(16.dp))
                         Icon(painterResource(R.drawable.ic_add), stringResource(R.string.context_menu_add_to_playlist), tint = AppText,
                             modifier = Modifier.size(24.dp).pressable(0.92f) { adding = t })
                     }

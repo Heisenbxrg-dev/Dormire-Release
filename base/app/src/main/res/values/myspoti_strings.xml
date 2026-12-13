@@ -904,4 +904,5 @@
     <string name="local_share_zip">Share as ZIP</string>
     <string name="local_zip_progress">Preparing %1$d of %2$d songs</string>
     <string name="local_zip_failed">Could not make the ZIP (is there enough free space?)</string>
+    <string name="local_queue_needs_local">Device songs can only be queued while a device song is playing</string>
 </resources>

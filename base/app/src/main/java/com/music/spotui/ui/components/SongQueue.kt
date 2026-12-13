@@ -6,6 +6,9 @@ import app.myspoti.engine.R
 import com.music.spotui.data.catalog.CatalogRuntime
 import com.music.spotui.data.catalog.SpotifyMatch
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.local.LocalFileMatch.isDeviceFile
+import com.music.spotui.data.local.LocalTrack
+import com.music.spotui.di.LocalPlayer
 import com.music.spotui.di.SongPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,11 +23,12 @@ import kotlinx.coroutines.withContext
 object SongQueue {
     /** Whether [song] can be queued at all: a Spotify song, or one of another provider to look up. */
     fun canQueue(song: SongsModel): Boolean =
-        song.spotifyTrackId.isNotBlank() || song.url.startsWith(CatalogRuntime.PLAY_PREFIX)
+        song.isDeviceFile || song.spotifyTrackId.isNotBlank() || song.url.startsWith(CatalogRuntime.PLAY_PREFIX)
 
     /** Queues [song] (after the song playing when [next]) and says so; a song Spotify lacks says that instead. */
     fun add(context: Context, song: SongsModel, next: Boolean = false) {
         val appContext = context.applicationContext
+        if (song.isDeviceFile) { addDeviceFile(appContext, song, next); return }
         val id = song.spotifyTrackId
         if (id.isNotBlank()) { queue(appContext, id, next); return }
         if (!song.url.startsWith(CatalogRuntime.PLAY_PREFIX)) return
@@ -40,9 +44,34 @@ object SongQueue {
         }
     }
 
+    /**
+     * A file of this device joins the local player's queue, the only one that can play it (Spotify's
+     * cannot stream a file of the phone): so only while a device song plays, else it says so.
+     */
+    private fun addDeviceFile(context: Context, song: SongsModel, next: Boolean) {
+        if (!LocalPlayer.active.value) { needsLocal(context); return }
+        SongPlayer.queueSongs(listOf(song), next) { n ->
+            if (n > 0) said(context, next) else needsLocal(context)
+        }
+    }
+
+    /** [add] for a file of the Local Files list. */
+    fun addLocal(context: Context, track: LocalTrack, next: Boolean = false) {
+        val appContext = context.applicationContext
+        if (!LocalPlayer.active.value) { needsLocal(appContext); return }
+        com.music.spotui.di.Haptics.confirm()
+        LocalPlayer.enqueue(track.copy(), next)
+        said(appContext, next)
+    }
+
+    private fun needsLocal(context: Context) =
+        Toast.makeText(context, R.string.local_queue_needs_local, Toast.LENGTH_SHORT).show()
+
+    private fun said(context: Context, next: Boolean) =
+        Toast.makeText(context, if (next) R.string.context_menu_play_next else R.string.snackbar_added_to_queue, Toast.LENGTH_SHORT).show()
+
     private fun queue(context: Context, spotifyTrackId: String, next: Boolean) {
         if (next) SongPlayer.playNext(spotifyTrackId) else SongPlayer.addToQueue(spotifyTrackId)
-        val said = if (next) R.string.context_menu_play_next else R.string.snackbar_added_to_queue
-        Toast.makeText(context, said, Toast.LENGTH_SHORT).show()
+        said(context, next)
     }
 }

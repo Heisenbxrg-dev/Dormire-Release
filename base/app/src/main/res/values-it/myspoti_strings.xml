@@ -838,4 +838,5 @@
     <string name="local_share_zip">Condividi come ZIP</string>
     <string name="local_zip_progress">Preparo %1$d di %2$d brani</string>
     <string name="local_zip_failed">Impossibile creare lo ZIP: controlla lo spazio libero</string>
+    <string name="local_queue_needs_local">I brani del dispositivo si possono mettere in coda solo mentre ne suona uno del dispositivo</string>
 </resources>
