@@ -26,7 +26,10 @@ data class LocalItem(
     fun toTrack() = LocalTrack(
         id = key.hashCode().toLong() and 0x7fffffffL,
         uri = Uri.parse(uri), title = title, artist = artist, album = album,
-        durationMs = durationMs, artUri = Uri.parse(artUri),
+        durationMs = durationMs,
+        // Saved before covers were read per file: the album-id uri, whose cover was often another song's.
+        artUri = Uri.parse(uri).takeIf { it.authority == "media" && it.path?.contains("/audio/media/") == true }
+            ?.let { LocalMusic.artOf(it) } ?: Uri.parse(artUri),
     )
 
     companion object {

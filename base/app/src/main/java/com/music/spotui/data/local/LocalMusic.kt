@@ -39,6 +39,9 @@ data class LocalTrack(
 
 /** The device's music files, read through MediaStore (no file access beyond audio). */
 object LocalMusic {
+    /** The cover of the song at [media] (`.../audio/media/<id>`): its `albumart` child, per file. */
+    fun artOf(media: Uri): Uri = media.buildUpon().appendPath("albumart").build()
+
     /** Audio read permission for this Android version. */
     val permission: String =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -89,7 +92,6 @@ object LocalMusic {
             val iArtist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val iAlbum = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            val iAlbumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val iPath = c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
             val iTrack = c.getColumnIndex(MediaStore.Audio.Media.TRACK)
             val iPodcast = c.getColumnIndex(MediaStore.Audio.Media.IS_PODCAST)
@@ -104,7 +106,10 @@ object LocalMusic {
                     artist = artist,
                     album = c.getString(iAlbum).orEmpty(),
                     durationMs = c.getLong(iDur),
-                    artUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), c.getLong(iAlbumId)),
+                    // The file's own cover (embedded picture, else the folder's cover.jpg). The album-id uri
+                    // ("audio/albumart/<albumId>") gave every song of an album, or of a blank one, the cover
+                    // of whichever file MediaStore had seen first, and often none on Android 10+.
+                    artUri = artOf(ContentUris.withAppendedId(collection, id)),
                     folder = if (iPath >= 0) c.getString(iPath).orEmpty() else "",
                     trackNo = if (iTrack >= 0 && !c.isNull(iTrack)) c.getInt(iTrack).coerceAtLeast(0) else 0,
                     speech = (iPodcast >= 0 && c.getInt(iPodcast) != 0) || (iBook >= 0 && c.getInt(iBook) != 0),
