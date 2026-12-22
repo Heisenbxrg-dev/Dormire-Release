@@ -349,7 +349,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         e
     }
 
-    private const val RESTART_EVERY = 3
+    private const val RESTART_EVERY = 2
     @Volatile private var loadsSinceStart = 0
     private val restarting = java.util.concurrent.atomic.AtomicBoolean(false)
 
